@@ -24,6 +24,33 @@ _Notes on the upcoming release will be added here_
 
 <!-- Maintainers, insert migration notes for the next release here -->
 
+### Git version handling API changes (#491)
+
+- `Git.version()` now returns a `Version` object instead of a string, and
+  `Git.version(build_options=True)` moves to `Git.build_options()`:
+
+  Before:
+
+  ```python
+  git = Git(path=path)
+  version_str = git.version()
+  build_str = git.version(build_options=True)
+  ```
+
+  After:
+
+  ```python
+  git = Git(path=path)
+  version_obj = git.version()
+  version_str = ".".join(
+      str(x) for x in (version_obj.major, version_obj.minor, version_obj.micro)
+  )
+  build_info = git.build_options()
+  ```
+
+- `GitSync.get_git_version()` continues to return a string for backward
+  compatibility.
+
 ## libvcs 0.47.0 (2026-11-28)
 
 ### Sync results and dirty checkout policy
