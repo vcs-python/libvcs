@@ -148,6 +148,9 @@ files = [
   "src",
   "tests",
 ]
+exclude = [
+  "src/libvcs/_vendor",
+]
 
 [[tool.mypy.overrides]]
 module = ["pytest_codspeed.*"]
@@ -177,6 +180,7 @@ exclude_lines = [
 
 [tool.ruff]
 target-version = "py311"
+extend-exclude = ["src/libvcs/_vendor"]
 
 [tool.ruff.lint]
 # `select` is deliberately unset: ruff 0.16 enables a curated default rule
