@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import functools
 import getpass
@@ -25,6 +26,18 @@ from libvcs._internal.run import _ENV, run
 from libvcs.sync.git import GitRemote, GitSync
 from libvcs.sync.hg import HgSync
 from libvcs.sync.svn import SvnSync
+
+# Async support - conditional import
+try:
+    import pytest_asyncio
+
+    from libvcs.sync._async.git import AsyncGitSync
+    from libvcs.sync._async.hg import AsyncHgSync
+    from libvcs.sync._async.svn import AsyncSvnSync
+
+    HAS_PYTEST_ASYNCIO = True
+except ImportError:
+    HAS_PYTEST_ASYNCIO = False
 
 
 class MaxUniqueRepoAttemptsExceeded(exc.LibVCSException):
@@ -1204,6 +1217,113 @@ def svn_repo(
     )
 
 
+# =============================================================================
+# Async Fixtures
+# =============================================================================
+
+if HAS_PYTEST_ASYNCIO:
+
+    @pytest_asyncio.fixture
+    async def async_git_repo(
+        remote_repos_path: pathlib.Path,
+        projects_path: pathlib.Path,
+        git_remote_repo: pathlib.Path,
+        set_vcs_gitconfig: pathlib.Path,
+        set_home: None,
+    ) -> AsyncGitSync:
+        """Return an isolated async git clone of the remote repo, one per test.
+
+        Async equivalent of :func:`git_repo` fixture.
+
+        Examples
+        --------
+        >>> import pytest
+        >>> @pytest.mark.asyncio
+        ... async def test_git_operations(async_git_repo):
+        ...     status = await async_git_repo.cmd.status()
+        """
+        remote_repo_name = unique_repo_name(remote_repos_path=projects_path)
+        new_checkout_path = projects_path / remote_repo_name
+        master_copy = remote_repos_path / "git_repo"
+
+        if not master_copy.exists():
+            GitSync(
+                url=f"file://{git_remote_repo}",
+                path=master_copy,
+                remotes={
+                    "origin": GitRemote(
+                        name="origin",
+                        push_url=f"file://{git_remote_repo}",
+                        fetch_url=f"file://{git_remote_repo}",
+                    ),
+                },
+            ).obtain()
+
+        shutil.copytree(master_copy, new_checkout_path)
+        return AsyncGitSync(url=f"file://{git_remote_repo}", path=new_checkout_path)
+
+    @pytest_asyncio.fixture
+    async def async_hg_repo(
+        remote_repos_path: pathlib.Path,
+        projects_path: pathlib.Path,
+        hg_remote_repo: pathlib.Path,
+        set_vcs_hgconfig: pathlib.Path,
+    ) -> AsyncHgSync:
+        """Return an isolated async hg clone of the remote repo, one per test.
+
+        Async equivalent of :func:`hg_repo` fixture.
+
+        Examples
+        --------
+        >>> import pytest
+        >>> @pytest.mark.asyncio
+        ... async def test_hg_operations(async_hg_repo):
+        ...     status = await async_hg_repo.cmd.status()
+        """
+        remote_repo_name = unique_repo_name(remote_repos_path=projects_path)
+        new_checkout_path = projects_path / remote_repo_name
+        master_copy = remote_repos_path / "hg_repo"
+
+        if not master_copy.exists():
+            HgSync(
+                url=f"file://{hg_remote_repo}",
+                path=master_copy,
+            ).obtain()
+
+        shutil.copytree(master_copy, new_checkout_path)
+        return AsyncHgSync(url=f"file://{hg_remote_repo}", path=new_checkout_path)
+
+    @pytest_asyncio.fixture
+    async def async_svn_repo(
+        remote_repos_path: pathlib.Path,
+        projects_path: pathlib.Path,
+        svn_remote_repo: pathlib.Path,
+    ) -> AsyncSvnSync:
+        """Return an isolated async svn checkout of the remote repo, one per test.
+
+        Async equivalent of :func:`svn_repo` fixture.
+
+        Examples
+        --------
+        >>> import pytest
+        >>> @pytest.mark.asyncio
+        ... async def test_svn_operations(async_svn_repo):
+        ...     status = await async_svn_repo.cmd.status()
+        """
+        remote_repo_name = unique_repo_name(remote_repos_path=projects_path)
+        new_checkout_path = projects_path / remote_repo_name
+        master_copy = remote_repos_path / "svn_repo"
+
+        if not master_copy.exists():
+            SvnSync(
+                url=f"file://{svn_remote_repo}",
+                path=str(master_copy),
+            ).obtain()
+
+        shutil.copytree(master_copy, new_checkout_path)
+        return AsyncSvnSync(url=f"file://{svn_remote_repo}", path=new_checkout_path)
+
+
 @pytest.fixture
 def add_doctest_fixtures(
     request: pytest.FixtureRequest,
@@ -1216,6 +1336,8 @@ def add_doctest_fixtures(
 
     if not isinstance(request._pyfuncitem, DoctestItem):  # Only run on doctest items
         return
+    # Add asyncio for async doctests
+    doctest_namespace["asyncio"] = asyncio
     doctest_namespace["tmp_path"] = tmp_path
     # Request the per-VCS fixtures lazily so a missing binary only drops that
     # VCS's doctest helpers -- it does not skip doctests for the others.
