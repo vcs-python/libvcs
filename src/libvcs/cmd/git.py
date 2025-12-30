@@ -247,7 +247,8 @@ class Git:
         Parameters
         ----------
         cwd : :attr:`libvcs._internal.types.StrOrBytesPath`, optional, passed to
-            subprocess's ``cwd`` the command runs from. Defaults to :attr:`~.cwd`.
+            subprocess's ``cwd`` the command runs from. Defaults to
+            :attr:`~libvcs._internal.subprocess.SubprocessCommand.cwd`.
         C : :attr:`libvcs._internal.types.StrOrBytesPath`, optional
             ``-C <path>``
         git_dir : :attr:`libvcs._internal.types.StrOrBytesPath`, optional

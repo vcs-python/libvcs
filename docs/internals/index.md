@@ -71,6 +71,8 @@ dataclasses
 file_lock
 query_list
 run
+async_run
 subprocess
+async_subprocess
 shortcuts
 ```

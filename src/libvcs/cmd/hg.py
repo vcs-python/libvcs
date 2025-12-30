@@ -117,7 +117,8 @@ class Hg:
         repository : str
             ``--repository REPO``
         cwd : :attr:`libvcs._internal.types.StrOrBytesPath`, optional
-            ``--cwd DIR``, Defaults to :attr:`~.cwd`
+            ``--cwd DIR``, Defaults to
+            :attr:`~libvcs._internal.subprocess.SubprocessCommand.cwd`
         verbose : bool
             ``-v / --verbose``
         non_interactive : bool

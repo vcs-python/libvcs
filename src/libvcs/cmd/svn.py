@@ -120,7 +120,7 @@ class Svn:
         config_option :
             --config-option, ``FILE:SECTION:OPTION=[VALUE]``
         cwd : :attr:`libvcs._internal.types.StrOrBytesPath`, optional
-            Defaults to :attr:`~.cwd`
+            Defaults to :attr:`~libvcs._internal.subprocess.SubprocessCommand.cwd`
         make_parents : bool, default: ``True``
             Creates checkout directory (`:attr:`self.path`) if it doesn't already exist.
         check_returncode : bool, default: ``None``
