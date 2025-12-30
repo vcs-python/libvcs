@@ -14,10 +14,10 @@ was asked for.
 | Path | What it is |
 | ---- | ---------- |
 | `src/libvcs/url/` | URL detection and parsing for git, hg, svn; rule registry |
-| `src/libvcs/cmd/` | Typed wrappers around the `git`, `hg`, `svn` binaries |
-| `src/libvcs/sync/` | Repository sync (clone, update, obtain) built on `cmd/` |
-| `src/libvcs/_internal/` | Subprocess runner, dataclasses, `QueryList`; no compatibility guarantee |
-| `src/libvcs/pytest_plugin.py` | `pytest11` plugin: fixtures for disposable git/hg/svn repos |
+| `src/libvcs/cmd/` | Typed wrappers around the `git`, `hg`, `svn` binaries (async in `cmd/_async/`) |
+| `src/libvcs/sync/` | Repository sync (clone, update, obtain) built on `cmd/` (async in `sync/_async/`) |
+| `src/libvcs/_internal/` | Subprocess runners (`subprocess`, `async_subprocess`), dataclasses, `QueryList`; no compatibility guarantee |
+| `src/libvcs/pytest_plugin.py` | `pytest11` plugin: sync and async fixtures for disposable git/hg/svn repos |
 | `tests/` | Test suite, laid out to mirror `src/libvcs/` |
 | `docs/` | Sphinx (MyST) site; build with `just build-docs` |
 | `CHANGES` | Changelog; rendered as the docs changelog page |

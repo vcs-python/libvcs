@@ -170,9 +170,10 @@ entry point) provides:
 - `create_git_remote_repo`, `create_hg_remote_repo`, `create_svn_remote_repo`
   — build a temporary remote repository, each gated on its VCS binary being
   installed.
-- `git_repo`, `hg_repo`, `svn_repo` — a ready-to-use sync instance checked
-  out from a session-cached remote; every consumer gets an isolated copy, so
-  a test may mutate it freely, including under parallel runs.
+- `git_repo`, `hg_repo`, `svn_repo` (plus `async_git_repo`, `async_hg_repo`,
+  `async_svn_repo`) — ready-to-use sync instances checked out from a
+  session-cached remote; every consumer gets an isolated copy, so a test may
+  mutate it freely, including under parallel runs.
 - `set_home`, `vcs_gitconfig`, `vcs_hgconfig`, `git_commit_envvars` —
   environment fixtures that isolate `$HOME` and VCS configuration from the
   host running the tests.
@@ -180,6 +181,15 @@ entry point) provides:
 The full reference, including the doctest-only helpers each fixture backs,
 is at
 [the pytest plugin API page](https://libvcs.git-pull.com/api/pytest-plugin/).
+
+**Asyncio.** Async classes live under `cmd/_async/` and `sync/_async/` with an
+`Async` prefix (`AsyncGit`, `AsyncGitSync`) and accept async callbacks only.
+Subprocess I/O uses `proc.communicate()` inside `asyncio.timeout(...)` and
+ignores `BrokenPipeError` when draining `stdin` to an exited child; never poll
+`proc.returncode`, run blocking `subprocess` calls inside coroutines, or close
+the running event loop in tests. Async tests run under `pytest-asyncio` with
+`asyncio_mode = "strict"`, `@pytest.mark.asyncio`, and
+`loop_scope = "function"` fixtures.
 
 **Running in parallel.** On a multi-core machine, [pytest-xdist](https://pytest-xdist.readthedocs.io/)
 spreads the real-subprocess tests across workers:
