@@ -145,6 +145,16 @@ Process-death tests cover persisted operation boundaries and an active Git
 checkout; they do not establish power-loss durability or arbitrary native
 command interruption guarantees.
 
+## Async Variants
+
+Async equivalents are available in `libvcs.sync._async`:
+
+- {class}`~libvcs.sync._async.git.AsyncGitSync` - Async git repository management
+- {class}`~libvcs.sync._async.hg.AsyncHgSync` - Async mercurial repository management
+- {class}`~libvcs.sync._async.svn.AsyncSvnSync` - Async subversion repository management
+
+See {doc}`/topics/asyncio` for usage patterns.
+
 ## Modules
 
 ::::{grid} 1 1 2 2
