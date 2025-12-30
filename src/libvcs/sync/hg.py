@@ -187,9 +187,52 @@ class HgSync(BaseSync):
                     value = HgRemote(name=name, **remote)
                 self._remotes[name] = value
 
-    def remotes(self) -> dict[str, HgRemote]:
-        """Read effective native paths, including aliases provided by includes."""
+    def get_remotes(self) -> dict[str, HgRemote]:
+        """Read effective native paths, including aliases provided by includes.
+
+        Returns
+        -------
+        dict[str, HgRemote]
+            Effective Mercurial path aliases keyed by remote name.
+
+        Examples
+        --------
+        >>> hg_remote_repo = create_hg_remote_repo()
+        >>> repo = HgSync(url=str(hg_remote_repo), path=tmp_path / "checkout")
+        >>> repo.obtain()
+        >>> repo.get_remotes()
+        {'default': HgRemote(name='default', fetch_url='...', push_url='...')}
+        """
         return self._read_remotes({})
+
+    def get_remote(self, name: str) -> HgRemote | None:
+        """Read one effective native path by alias, or ``None`` when unavailable.
+
+        Parameters
+        ----------
+        name : str
+            Alias in the native ``[paths]`` configuration.
+
+        Returns
+        -------
+        HgRemote | None
+            Configured fetch and push URLs for ``name``, or ``None`` when the
+            alias is absent or native path inspection fails.
+
+        Examples
+        --------
+        >>> hg_remote_repo = create_hg_remote_repo()
+        >>> repo = HgSync(url=str(hg_remote_repo), path=tmp_path / "checkout")
+        >>> repo.obtain()
+        >>> repo.get_remote("default")
+        HgRemote(name='default', fetch_url='...', push_url='...')
+        >>> repo.get_remote("missing") is None
+        True
+        """
+        try:
+            return self.get_remotes().get(name)
+        except exc.LibVCSException:
+            return None
 
     def _read_remotes(
         self, overrides: collections.abc.Mapping[str, HgRemote]
@@ -216,7 +259,7 @@ class HgSync(BaseSync):
 
     def _set_remotes(self, *, overwrite: bool) -> None:
         path = preservation.safe_path(self.path / ".hg" / "hgrc")
-        current = self.remotes()
+        current = self.get_remotes()
         desired = dict(self._remotes)
         if self._implicit_default and "default" in current:
             desired["default"] = HgRemote(
@@ -296,7 +339,7 @@ class HgSync(BaseSync):
             if target.remote is not None:
                 if (
                     target.remote not in self._remotes
-                    and target.remote not in self.remotes()
+                    and target.remote not in self.get_remotes()
                 ):
                     msg = f"Mercurial remote is unavailable: {target.remote}"
                     raise ValueError(msg)
@@ -366,7 +409,7 @@ class HgSync(BaseSync):
             target is not None
             and target.remote is not None
             and target.remote not in self._remotes
-            and target.remote not in self.remotes()
+            and target.remote not in self.get_remotes()
         ):
             msg = f"Mercurial remote is unavailable: {target.remote}"
             raise ValueError(msg)
@@ -856,7 +899,7 @@ class HgSync(BaseSync):
                 if (
                     source is not None
                     and source not in self._remotes
-                    and source not in self.remotes()
+                    and source not in self.get_remotes()
                 ):
                     msg = f"Mercurial remote is unavailable: {source}"
                     raise ValueError(msg)  # noqa: TRY301 - return an unstarted result

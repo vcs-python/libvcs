@@ -51,11 +51,13 @@ def test_hg_remotes_preserve_native_config(
         },
     )
     project.set_remotes()
-    assert project.remotes()["secondary"].fetch_url == "https://example.com/original"
+    assert (
+        project.get_remotes()["secondary"].fetch_url == "https://example.com/original"
+    )
     project.set_remotes(overwrite=True)
     assert configuration.read_bytes().startswith(original)
     assert included.read_text() == "[paths]\nsecondary = https://example.com/original\n"
-    assert project.remotes()["secondary"] == HgRemote(
+    assert project.get_remotes()["secondary"] == HgRemote(
         "secondary", "https://example.com/fetch", "ssh://example.com/push"
     )
     before = configuration.read_bytes(), configuration.stat().st_ino
@@ -67,7 +69,7 @@ def test_hg_remotes_preserve_native_config(
         remotes={"secondary": {"fetch_url": "https://example.com/new"}},
     )
     project.set_remotes(overwrite=True)
-    assert project.remotes()["secondary"] == HgRemote(
+    assert project.get_remotes()["secondary"] == HgRemote(
         "secondary", "https://example.com/new"
     )
     original = configuration.read_bytes()
@@ -117,8 +119,8 @@ def test_hg_remote_selects_pull_without_changing_push(
     assert result.ok, result.errors
     assert project.get_position().revision == revision
     assert (project.path / "incoming").read_text() == "selected remote\n"
-    assert project.remotes()["upstream"].push_url == "ssh://example.com/publish"
-    assert project.remotes()["default"].fetch_url == hg_repo.url
+    assert project.get_remotes()["upstream"].push_url == "ssh://example.com/publish"
+    assert project.get_remotes()["default"].fetch_url == hg_repo.url
 
 
 @pytest.mark.parametrize("value", ["bad\nurl", "", "bad\0url"])
@@ -154,13 +156,13 @@ def test_hg_secondary_preserves_default_push(hg_repo: HgSync) -> None:
         remotes={"secondary": "https://example.com/secondary"},
     )
     project.set_remotes(overwrite=True)
-    assert project.remotes()["default"].push_url == "ssh://example.com/private-push"
+    assert project.get_remotes()["default"].push_url == "ssh://example.com/private-push"
 
 
 def test_hg_remotes_reject_symlink_config_even_without_changes(hg_repo: HgSync) -> None:
     """Unchanged effective paths do not bypass the config ownership boundary."""
     configuration = hg_repo.path / ".hg" / "hgrc"
-    project = HgSync(url=hg_repo.remotes()["default"].fetch_url, path=hg_repo.path)
+    project = HgSync(url=hg_repo.get_remotes()["default"].fetch_url, path=hg_repo.path)
     moved = configuration.with_name("external.rc")
     configuration.rename(moved)
     configuration.symlink_to(moved)
@@ -168,6 +170,49 @@ def test_hg_remotes_reject_symlink_config_even_without_changes(hg_repo: HgSync) 
     with pytest.raises(ValueError, match="symlink"):
         project.set_remotes(overwrite=True)
     assert moved.read_bytes() == before
+
+
+def test_hg_get_remotes_and_get_remote(hg_repo: HgSync, tmp_path: pathlib.Path) -> None:
+    """get_remotes() and get_remote() inspect effective paths or return None."""
+    assert not hasattr(hg_repo, "remotes")
+    assert not hasattr(hg_repo, "remote")
+
+    native_default = HgRemote("default", hg_repo.url.removeprefix("file://"))
+    assert hg_repo.get_remotes() == {"default": native_default}
+    assert hg_repo.get_remote("default") == native_default
+    assert hg_repo.get_remote("missing") is None
+
+    included = hg_repo.path / ".hg" / "included.rc"
+    included.write_text("[paths]\nmirror = https://example.com/mirror\n")
+    configuration = hg_repo.path / ".hg" / "hgrc"
+    configuration.write_text(configuration.read_text() + "\n%include included.rc\n")
+
+    upstream = HgRemote(
+        "upstream",
+        "https://example.com/upstream",
+        "ssh://example.com/upstream-push",
+    )
+    project = HgSync(
+        url=hg_repo.url,
+        path=hg_repo.path,
+        remotes={"upstream": upstream},
+    )
+    project.set_remotes(overwrite=True)
+
+    configured_default = HgRemote("default", hg_repo.url)
+    assert project.get_remote("default") == configured_default
+    assert project.get_remote("upstream") == upstream
+    assert project.get_remote("mirror") == HgRemote(
+        "mirror", "https://example.com/mirror"
+    )
+    assert project.get_remotes() == {
+        "default": configured_default,
+        "mirror": HgRemote("mirror", "https://example.com/mirror"),
+        "upstream": upstream,
+    }
+
+    uninitialized = HgSync(url="https://example.com/repo", path=tmp_path)
+    assert uninitialized.get_remote("default") is None
 
 
 def test_hg_position_reports_active_bookmark(hg_repo: HgSync) -> None:
