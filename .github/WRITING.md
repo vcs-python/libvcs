@@ -483,6 +483,32 @@ Do not write counts into prose — how many symbols exist, how many tests
 there are. They go stale silently and no reader needs them. Counts that pin
 a fixture or guard an invariant are different, and belong in code.
 
+## API naming
+
+Follow Python community conventions (Django, pytest, Sphinx):
+
+- Prefix methods that perform I/O or spawn subprocesses with `get_`
+  (`get_remotes()`, `get_revision()`), boolean checks with `is_`
+  (`is_valid()`), and existence checks with `has_` (`has_remote()`).
+- Name parameters descriptively instead of shadowing built-ins with a leading
+  underscore: write `all_remotes`, `include_all_refs`, `file_type`, or
+  `path_list` rather than `_all`, `_type`, or `_list`. Reserve leading
+  underscores for private parameters.
+
+Good:
+
+```python
+def fetch(*, all_remotes: bool | None = None) -> str: ...
+def get_remotes(self) -> GitSyncRemoteDict: ...
+```
+
+Bad:
+
+```python
+def fetch(*, _all: bool | None = None) -> str: ...
+def remotes(self) -> GitSyncRemoteDict: ...
+```
+
 ## Markdown
 
 Prose wraps at 80 columns. Table rows, badge lines, and long links are
