@@ -48,6 +48,37 @@ info = git.build_options()
 into {class}`~libvcs.cmd.git.GitVersionInfo` with semantic version components,
 CPU architecture, commit, type sizes, and shell path.
 
+#### Async command and sync classes (#504)
+
+Async equivalents for command execution and repository synchronization live in
+`libvcs.cmd._async` ({class}`~libvcs.cmd._async.git.AsyncGit`,
+{class}`~libvcs.cmd._async.hg.AsyncHg`,
+{class}`~libvcs.cmd._async.svn.AsyncSvn`) and `libvcs.sync._async`
+({class}`~libvcs.sync._async.git.AsyncGitSync`,
+{class}`~libvcs.sync._async.hg.AsyncHgSync`,
+{class}`~libvcs.sync._async.svn.AsyncSvnSync`). See {ref}`asyncio` for
+concurrent synchronization, progress callbacks, and timeout handling.
+
+```python
+import asyncio
+from libvcs.sync._async.git import AsyncGitSync
+
+
+async def main() -> None:
+    repo = AsyncGitSync(url="https://github.com/user/repo", path="/tmp/repo")
+    await repo.obtain()
+    await repo.update_repo()
+
+
+asyncio.run(main())
+```
+
+#### Async pytest fixtures (#504)
+
+`libvcs.pytest_plugin` adds `async_git_repo`, `async_hg_repo`, and
+`async_svn_repo` fixtures for `pytest-asyncio` suites, plus `asyncio` in
+`doctest_namespace` for async doctests.
+
 ### pytest plugin
 
 #### pytest_plugin: Add XDG persistent cache for fixtures (#502)
