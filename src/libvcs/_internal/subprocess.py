@@ -44,7 +44,7 @@ import dataclasses
 import subprocess
 import sys
 import typing as t
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from libvcs._internal.types import StrOrBytesPath
 
@@ -124,7 +124,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     start_new_session : bool
         POSIX-only: run :func:`os.setsid` in the child, detaching it from the
         parent's process group and controlling terminal.
-    pass_fds : Sequence[int]
+    pass_fds : Collection[int]
         POSIX-only file descriptors to keep open in the child regardless of
         ``close_fds``. The empty ``()`` passes none.
     umask : int
@@ -192,7 +192,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     # POSIX-only
     restore_signals: bool = True
     start_new_session: bool = False
-    pass_fds: Sequence[int] = ()
+    pass_fds: Collection[int] = ()
     umask: int = -1
     pipesize: int = -1
     user: str | None = None
