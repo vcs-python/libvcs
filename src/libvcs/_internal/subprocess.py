@@ -97,7 +97,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     stderr : _FILE
         Child's standard error, taking the same values as ``stdin``, plus
         :data:`subprocess.STDOUT` to fold it into ``stdout``.
-    preexec_fn : t.Callable[[], None] | None
+    preexec_fn : t.Callable[[], object] | None
         POSIX-only callable run in the child between fork and exec, or
         ``None`` to run nothing.
     close_fds : bool
@@ -179,7 +179,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     stdin: _FILE = None
     stdout: _FILE = None
     stderr: _FILE = None
-    preexec_fn: t.Callable[[], None] | None = None
+    preexec_fn: t.Callable[[], object] | None = None
     close_fds: bool = True
     shell: bool = False
     cwd: StrOrBytesPath | None = None
