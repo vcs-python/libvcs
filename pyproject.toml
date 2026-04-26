@@ -73,6 +73,7 @@ dev = [
   "pytest-mock",
   "pytest-watcher",
   "pytest-xdist",
+  "pytest-codspeed",
   # Coverage
   "codecov",
   "coverage",
@@ -96,6 +97,7 @@ testing = [
   "pytest-mock",
   "pytest-watcher",
   "pytest-xdist",
+  "pytest-codspeed",
 ]
 coverage =[
   "codecov",
@@ -146,6 +148,10 @@ files = [
   "src",
   "tests",
 ]
+
+[[tool.mypy.overrides]]
+module = ["pytest_codspeed.*"]
+ignore_missing_imports = true
 
 [tool.coverage.run]
 branch = true
@@ -247,14 +253,18 @@ convention = "numpy"
 "src/libvcs/sync/svn.py" = ["BLE001"]
 
 [tool.pytest.ini_options]
-markers = ["slow: native recovery matrices with multiple independent repositories"]
+markers = [
+  "slow: native recovery matrices with multiple independent repositories",
+  "benchmark: codspeed performance benchmark, deselected by default (run via `pytest tests/benchmarks --codspeed`)",
+]
 addopts = [
   "--tb=short",
   "--no-header",
   "--showlocals",
   "--doctest-docutils-modules",
   "-p no:doctest",
-  "--reruns=2"
+  "--reruns=2",
+  "-m", "not benchmark",
 ]
 doctest_optionflags = [
   "ELLIPSIS",
