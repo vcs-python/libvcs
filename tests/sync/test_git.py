@@ -1862,6 +1862,26 @@ def test_remote_swallows_libvcs_exception(
     assert git_repo.remote("origin") is None
 
 
+def test_git_remotes_keep_fetch_and_push_destinations(
+    tmp_path: pathlib.Path,
+    git_remote_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setting a separate push URL never changes where the repository fetches."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    fetch_url = git_remote_repo.as_uri()
+    push_url = (tmp_path / "push.git").as_uri()
+    repo = GitSync(
+        url=fetch_url,
+        path=tmp_path / "copy",
+        remotes={"origin": GitRemote("origin", fetch_url, push_url)},
+    )
+
+    repo.obtain()
+
+    assert repo.remote("origin") == GitRemote("origin", fetch_url, push_url)
+
+
 def test_update_repo_rejects_option_like_rev(
     git_repo: GitSync,
     tmp_path: pathlib.Path,
