@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import typing as t
 
 import pytest
 
-from libvcs import RecoveryToken, SyncPolicy, SyncTarget
+from libvcs import (
+    GitRemote,
+    HgRemote,
+    RecoveryToken,
+    SyncConflict,
+    SyncPolicy,
+    SyncTarget,
+)
 from libvcs._internal.preservation import RecoveryStore, atomic_record, inventory
 
 
@@ -29,9 +37,18 @@ def test_target_rejects_invalid_selectors(kwargs: dict[str, object]) -> None:
 
 
 def test_policy_and_target_are_immutable() -> None:
-    """Policy defaults protect dirt and malformed policy names fail early."""
+    """Policy defaults protect dirt, use slots, and reject malformed names early."""
     assert SyncPolicy().dirty == "abort"
     assert SyncTarget(rev=0).rev == 0
+    assert (
+        GitRemote("origin", "https://example.com/a", "https://example.com/b").name
+        == "origin"
+    )
+    assert not hasattr(SyncPolicy(), "__dict__")
+    assert not hasattr(SyncTarget(rev=0), "__dict__")
+    assert not hasattr(RecoveryToken("id", "git", "/tmp/store"), "__dict__")
+    assert not hasattr(SyncConflict("file.txt", "text"), "__dict__")
+    assert not hasattr(HgRemote("default", "https://example.com/hg"), "__dict__")
     with pytest.raises(ValueError, match="dirty"):
         SyncPolicy(dirty="reset")  # type: ignore[arg-type]
     with pytest.raises(dataclasses.FrozenInstanceError):
@@ -105,18 +122,38 @@ def test_destination_and_inventory_boundaries(tmp_path: pathlib.Path) -> None:
     assert inventory(source) != data
 
 
+class SchemaDamageFixture(t.NamedTuple):
+    """Malformed persisted operation record field and value."""
+
+    test_id: str
+    field: str
+    value: object
+
+
+SCHEMA_DAMAGE_FIXTURES = [
+    SchemaDamageFixture("phase-list", "phase", []),
+    SchemaDamageFixture("phase-dict", "phase", {}),
+    SchemaDamageFixture("phase-int", "phase", 1),
+    SchemaDamageFixture("update-state-list", "result", {"update_state": []}),
+    SchemaDamageFixture(
+        "preservation-state-dict", "result", {"preservation_state": {}}
+    ),
+    SchemaDamageFixture("errors-dict", "result", {"errors": {}}),
+    SchemaDamageFixture(
+        "error-step-int", "result", {"errors": [{"step": 1, "message": "bad"}]}
+    ),
+    SchemaDamageFixture(
+        "conflict-path-list",
+        "result",
+        {"conflicts": [{"path": [], "reason": "text"}]},
+    ),
+]
+
+
 @pytest.mark.parametrize(
-    "field,value",
-    [
-        ("phase", []),
-        ("phase", {}),
-        ("phase", 1),
-        ("result", {"update_state": []}),
-        ("result", {"preservation_state": {}}),
-        ("result", {"errors": {}}),
-        ("result", {"errors": [{"step": 1, "message": "bad"}]}),
-        ("result", {"conflicts": [{"path": [], "reason": "text"}]}),
-    ],
+    ("field", "value"),
+    [(fixture.field, fixture.value) for fixture in SCHEMA_DAMAGE_FIXTURES],
+    ids=[fixture.test_id for fixture in SCHEMA_DAMAGE_FIXTURES],
 )
 def test_store_rejects_record_schema_damage(
     tmp_path: pathlib.Path,
@@ -157,13 +194,25 @@ def test_store_lock_outlives_source_and_release(tmp_path: pathlib.Path) -> None:
             pytest.fail("release removed the active ownership lock")
 
 
+class IdentityDamageFixture(t.NamedTuple):
+    """Malformed persisted identity field and value."""
+
+    test_id: str
+    field: str
+    value: object
+
+
+IDENTITY_DAMAGE_FIXTURES = [
+    IdentityDamageFixture("source-list", "source_identity", []),
+    IdentityDamageFixture("repo-dict", "repository_identity", {}),
+    IdentityDamageFixture("repo-bool-element", "repository_identity", [True, 1]),
+]
+
+
 @pytest.mark.parametrize(
-    "field,value",
-    [
-        ("source_identity", []),
-        ("repository_identity", {}),
-        ("repository_identity", [True, 1]),
-    ],
+    ("field", "value"),
+    [(fixture.field, fixture.value) for fixture in IDENTITY_DAMAGE_FIXTURES],
+    ids=[fixture.test_id for fixture in IDENTITY_DAMAGE_FIXTURES],
 )
 def test_independent_record_reads_validate_identity_types(
     tmp_path: pathlib.Path, field: str, value: object

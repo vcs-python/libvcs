@@ -500,8 +500,10 @@ class GitSync(BaseSync):
 
         self.set_remotes(overwrite=True)
 
-    def _read_git(self, args: list[str], *, path: pathlib.Path | None = None) -> str:
-        """Read native metadata without mixing diagnostics into machine output."""
+    def _read_git_bytes(
+        self, args: list[str], *, path: pathlib.Path | None = None
+    ) -> bytes:
+        """Read raw native Git output offline without lazy-fetching."""
         command = SubprocessCommand(
             ["git", "-c", "protocol.allow=never", *args],
             cwd=path or self.path,
@@ -522,7 +524,11 @@ class GitSync(BaseSync):
                 returncode=completed.returncode,
                 output=os.fsdecode(completed.stderr),
             )
-        return os.fsdecode(completed.stdout)
+        return completed.stdout
+
+    def _read_git(self, args: list[str], *, path: pathlib.Path | None = None) -> str:
+        """Read native metadata without mixing diagnostics into machine output."""
+        return os.fsdecode(self._read_git_bytes(args, path=path))
 
     def _oid(self, ref: str) -> str:
         return self._read_git(
@@ -822,7 +828,7 @@ class GitSync(BaseSync):
                 continue
             metadata, path = entry.split("\t", 1)
             blob = metadata.split(" ")[1]
-            binary = "\0" in self._read_git(["cat-file", "blob", blob])
+            binary = b"\0" in self._read_git_bytes(["cat-file", "blob", blob])[:8000]
             paths[path] = "binary" if binary else paths.get(path, "text")
         try:
             unknown_tree = self._oid(f"{oid}^3")

@@ -282,7 +282,6 @@ class SvnSync(BaseSync):
 
     def update_repo(
         self,
-        dest: str | None = None,
         *args: t.Any,
         target: SyncTarget | None = None,
         policy: SyncPolicy | None = None,
@@ -539,7 +538,7 @@ class SvnSync(BaseSync):
         return result
 
     def release_changes(self, token: RecoveryToken) -> None:
-        """Release only a verified owned full working-copy copy."""
+        """Release only a verified owned full working copy."""
         store = self._store()
         with store.lock():
             record = store.read(token, require_repository=False)

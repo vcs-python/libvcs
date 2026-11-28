@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import configparser
 import dataclasses
 import json
@@ -21,7 +22,6 @@ import shutil
 import stat
 import tempfile
 import typing as t
-from collections.abc import Mapping
 
 from libvcs import exc
 from libvcs._internal import preservation
@@ -143,7 +143,10 @@ class HgSync(BaseSync):
         *,
         url: str,
         path: StrPath,
-        remotes: Mapping[str, HgRemote | str | Mapping[str, str]] | None = None,
+        remotes: collections.abc.Mapping[
+            str, HgRemote | str | collections.abc.Mapping[str, str]
+        ]
+        | None = None,
         options: HgOptions | None = None,
         progress_callback: ProgressCallbackProtocol | None = None,
         rev: str | None = None,
@@ -188,7 +191,9 @@ class HgSync(BaseSync):
         """Read effective native paths, including aliases provided by includes."""
         return self._read_remotes({})
 
-    def _read_remotes(self, overrides: Mapping[str, HgRemote]) -> dict[str, HgRemote]:
+    def _read_remotes(
+        self, overrides: collections.abc.Mapping[str, HgRemote]
+    ) -> dict[str, HgRemote]:
         arguments = []
         for name, remote in overrides.items():
             arguments.extend(["--config", f"paths.{name}={remote.fetch_url}"])

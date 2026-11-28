@@ -16,7 +16,7 @@ from .sync.base import (
     SyncTarget,
     WorkingCopyPosition,
 )
-from .sync.git import GitOptions, GitSync
+from .sync.git import GitOptions, GitRemote, GitSync
 from .sync.hg import HgOptions, HgRemote, HgSync
 from .sync.svn import SvnOptions, SvnSync
 
@@ -24,6 +24,7 @@ __all__ = [
     "BaseSync",
     "CmdLoggingAdapter",
     "GitOptions",
+    "GitRemote",
     "GitSync",
     "HgOptions",
     "HgRemote",
