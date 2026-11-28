@@ -23,6 +23,8 @@ mapping:
 >>> from libvcs.cmd.git_filter import BlobLimit, coerce_filter, parse_filter
 >>> BlobLimit("4m")
 BlobLimit(limit='4m')
+>>> str(BlobLimit("4m")), BlobLimit("4m").kind
+('blob:limit=4m', 'blob:limit')
 >>> parse_filter("tree:2")
 TreeDepth(depth=2)
 >>> coerce_filter({"kind": "object:type", "type": "commit"})
