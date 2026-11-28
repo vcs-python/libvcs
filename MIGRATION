@@ -24,6 +24,8 @@ _Notes on the upcoming release will be added here_
 
 <!-- Maintainers, insert migration notes for the next release here -->
 
+## libvcs 0.47.0 (2026-11-28)
+
 ### Sync results and dirty checkout policy
 
 `update_repo()` creates or updates a checkout and returns `SyncResult`.

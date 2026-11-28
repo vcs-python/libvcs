@@ -14,11 +14,23 @@ $ pip install --user --upgrade --pre libvcs
 $ uv add libvcs --prerelease allow
 ```
 
-## libvcs 0.47.x (unreleased)
+## libvcs 0.48.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## libvcs 0.47.0 (2026-11-28)
+
+libvcs 0.47.0 adds recoverable dirty-checkout synchronization, typed backend
+option models, offline working-copy position queries, partial-clone filter
+models, and locked linked Git worktree creation across Git, Mercurial, and
+Subversion. Sync operations now default to `SyncPolicy(drift="follow",
+dirty="abort")` rather than modifying uncommitted files implicitly, while
+`dirty="preserve"` retains snapshots in private storage for offline recovery.
+Python 3.11 is now the minimum supported interpreter, and
+`GitOptions(tls_verify=True)` verifies TLS certificates by default. See
+{doc}`migration` for constructor and policy updates.
 
 ### Breaking changes
 
