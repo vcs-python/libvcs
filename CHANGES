@@ -27,6 +27,36 @@ _Notes on the upcoming release will go here._
 Python 3.10 reached end-of-life in October 2026. libvcs now requires Python
 3.11 or newer.
 
+### Fixes
+
+#### Drain command output while the process runs (#559)
+
+Commands with large stdout or stderr output complete without filling an
+unread pipe. Both streams drain concurrently with or without a timeout,
+and progress callbacks retain command diagnostics for failure reporting.
+Progress callback exceptions and interrupts terminate and reap the direct
+subprocess before propagating.
+
+#### Keep partial-clone remotes usable (#559)
+
+{meth}`~libvcs.cmd.git.GitRemoteManager.ls` retains fetch URLs annotated with a
+partial-clone filter. A failed {meth}`~libvcs.sync.git.GitSync.obtain` reports
+the clone command and Git's original message before attempting submodule or
+remote setup.
+
+#### Keep fetch and push destinations separate (#559)
+
+{class}`~libvcs.sync.git.GitSync` configures a remote's push URL via
+{meth}`~libvcs.sync.git.GitSync.set_remote` without replacing its fetch URL or
+requiring `overwrite=True`.
+
+#### Place Subversion and Mercurial global options before command targets (#559)
+
+{meth}`~libvcs.cmd.svn.Svn.run` and {meth}`~libvcs.cmd.hg.Hg.run` place global
+options before subcommand operands so an explicit `--` separator does not turn
+global flags into filenames, and `Svn.run()` forwards `--trust-server-cert` and
+`--quiet` accurately.
+
 ## libvcs 0.46.0 (2026-08-30)
 
 libvcs 0.46.0 hardens the command wrappers against argument injection: `Git.pull()`, a `GitSync` revision, and `Svn.checkout()` now reject a value a VCS binary would parse as an option in the positions an end-of-options `--` cannot guard, closing paths that could otherwise run a command or truncate a file. It also gives progress-callback timestamps an aware UTC value, documents what every field holds in the API reference, and moves the lint and CI toolchain to current majors.
