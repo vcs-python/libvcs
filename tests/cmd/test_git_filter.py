@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import typing as t
 
@@ -91,18 +92,40 @@ def test_filter_canonical_round_trip(
     assert coerce_filter(spec) == model
 
 
+class NativeUlongFixture(t.NamedTuple):
+    """Alternate Git unsigned-long filter spec and canonical equivalents."""
+
+    test_id: str
+    native_spec: str
+    serialized_spec: str
+    equivalent_spec: str
+
+
+NATIVE_ULONG_FIXTURES = [
+    NativeUlongFixture(
+        "blob-octal", "blob:limit=010", "blob:limit=010", "blob:limit=8"
+    ),
+    NativeUlongFixture(
+        "blob-plus", "blob:limit=+10", "blob:limit=+10", "blob:limit=10"
+    ),
+    NativeUlongFixture(
+        "blob-hex", "blob:limit=0x10", "blob:limit=0x10", "blob:limit=16"
+    ),
+    NativeUlongFixture("blob-kib", "blob:limit=1K", "blob:limit=1K", "blob:limit=1024"),
+    NativeUlongFixture("tree-octal", "tree:010", "tree:8", "tree:8"),
+    NativeUlongFixture("tree-plus", "tree:+10", "tree:10", "tree:10"),
+    NativeUlongFixture("tree-hex", "tree:0x10", "tree:16", "tree:16"),
+    NativeUlongFixture("tree-kib", "tree:1K", "tree:1024", "tree:1024"),
+]
+
+
 @pytest.mark.parametrize(
     ("native_spec", "serialized_spec", "equivalent_spec"),
     [
-        ("blob:limit=010", "blob:limit=010", "blob:limit=8"),
-        ("blob:limit=+10", "blob:limit=+10", "blob:limit=10"),
-        ("blob:limit=0x10", "blob:limit=0x10", "blob:limit=16"),
-        ("blob:limit=1K", "blob:limit=1K", "blob:limit=1024"),
-        ("tree:010", "tree:8", "tree:8"),
-        ("tree:+10", "tree:10", "tree:10"),
-        ("tree:0x10", "tree:16", "tree:16"),
-        ("tree:1K", "tree:1024", "tree:1024"),
+        (fixture.native_spec, fixture.serialized_spec, fixture.equivalent_spec)
+        for fixture in NATIVE_ULONG_FIXTURES
     ],
+    ids=[fixture.test_id for fixture in NATIVE_ULONG_FIXTURES],
 )
 def test_filter_parser_preserves_native_git_ulong_semantics(
     native_spec: str,
@@ -136,29 +159,47 @@ def test_filter_parser_rejects_values_rejected_by_git(
         )
 
 
+class MappingFixture(t.NamedTuple):
+    """Kind-tagged filter mapping and expected model."""
+
+    test_id: str
+    mapping: dict[str, object]
+    expected: GitFilter
+
+
+MAPPING_FIXTURES = [
+    MappingFixture("blob-none", {"kind": "blob:none"}, BlobNone()),
+    MappingFixture(
+        "blob-limit", {"kind": "blob:limit", "limit": "5k"}, BlobLimit("5k")
+    ),
+    MappingFixture("tree", {"kind": "tree", "depth": 3}, TreeDepth(3)),
+    MappingFixture(
+        "object-type", {"kind": "object:type", "type": "tag"}, ObjectType("tag")
+    ),
+    MappingFixture(
+        "sparse-oid",
+        {"kind": "sparse:oid", "oid": "refs/filters/base"},
+        SparseOid("refs/filters/base"),
+    ),
+    MappingFixture("auto", {"kind": "auto"}, Auto()),
+    MappingFixture(
+        "combine",
+        {
+            "kind": "combine",
+            "filters": [
+                {"kind": "blob:none"},
+                {"kind": "tree", "depth": 2},
+            ],
+        },
+        Combine((BlobNone(), TreeDepth(2))),
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("mapping", "expected"),
-    [
-        ({"kind": "blob:none"}, BlobNone()),
-        ({"kind": "blob:limit", "limit": "5k"}, BlobLimit("5k")),
-        ({"kind": "tree", "depth": 3}, TreeDepth(3)),
-        ({"kind": "object:type", "type": "tag"}, ObjectType("tag")),
-        (
-            {"kind": "sparse:oid", "oid": "refs/filters/base"},
-            SparseOid("refs/filters/base"),
-        ),
-        ({"kind": "auto"}, Auto()),
-        (
-            {
-                "kind": "combine",
-                "filters": [
-                    {"kind": "blob:none"},
-                    {"kind": "tree", "depth": 2},
-                ],
-            },
-            Combine((BlobNone(), TreeDepth(2))),
-        ),
-    ],
+    [(fixture.mapping, fixture.expected) for fixture in MAPPING_FIXTURES],
+    ids=[fixture.test_id for fixture in MAPPING_FIXTURES],
 )
 def test_filter_from_mapping(
     mapping: dict[str, object],
@@ -178,31 +219,48 @@ def test_filter_sequence_is_a_combine_model_but_preserves_command_flags() -> Non
 
 
 def test_filter_models_are_immutable() -> None:
-    """Filter values cannot change after validation."""
+    """Filter values use slots and cannot change after validation."""
     value = BlobLimit(10)
 
+    assert not hasattr(value, "__dict__")
     with pytest.raises(dataclasses.FrozenInstanceError):
         value.limit = 20  # type: ignore[misc]
 
 
+class InvalidModelFixture(t.NamedTuple):
+    """Invalid direct filter constructor call and expected error match."""
+
+    test_id: str
+    factory: collections.abc.Callable[[], object]
+    match: str
+
+
+INVALID_MODEL_FIXTURES = [
+    InvalidModelFixture("limit-bool", lambda: BlobLimit(True), "limit"),
+    InvalidModelFixture("limit-negative", lambda: BlobLimit(-1), "limit"),
+    InvalidModelFixture("limit-bad-unit", lambda: BlobLimit("1t"), "limit"),
+    InvalidModelFixture(
+        "limit-uint64-overflow", lambda: BlobLimit("18446744073709551616"), "limit"
+    ),
+    InvalidModelFixture("depth-bool", lambda: TreeDepth(False), "depth"),
+    InvalidModelFixture("depth-negative", lambda: TreeDepth(-1), "depth"),
+    InvalidModelFixture(
+        "type-unknown", lambda: ObjectType(t.cast(t.Any, "delta")), "type"
+    ),
+    InvalidModelFixture("oid-empty", lambda: SparseOid(""), "oid"),
+    InvalidModelFixture("oid-newline", lambda: SparseOid("bad\nref"), "oid"),
+    InvalidModelFixture("combine-empty", lambda: Combine(()), "filters"),
+    InvalidModelFixture("combine-auto", lambda: Combine((Auto(),)), "auto"),
+]
+
+
 @pytest.mark.parametrize(
     ("factory", "match"),
-    [
-        (lambda: BlobLimit(True), "limit"),
-        (lambda: BlobLimit(-1), "limit"),
-        (lambda: BlobLimit("1t"), "limit"),
-        (lambda: BlobLimit("18446744073709551616"), "limit"),
-        (lambda: TreeDepth(False), "depth"),
-        (lambda: TreeDepth(-1), "depth"),
-        (lambda: ObjectType(t.cast(t.Any, "delta")), "type"),
-        (lambda: SparseOid(""), "oid"),
-        (lambda: SparseOid("bad\nref"), "oid"),
-        (lambda: Combine(()), "filters"),
-        (lambda: Combine((Auto(),)), "auto"),
-    ],
+    [(fixture.factory, fixture.match) for fixture in INVALID_MODEL_FIXTURES],
+    ids=[fixture.test_id for fixture in INVALID_MODEL_FIXTURES],
 )
 def test_filter_model_rejects_invalid_fields(
-    factory: t.Callable[[], object],
+    factory: collections.abc.Callable[[], object],
     match: str,
 ) -> None:
     """Direct model construction enforces the Git grammar."""
@@ -210,20 +268,41 @@ def test_filter_model_rejects_invalid_fields(
         factory()
 
 
+class InvalidConfigFixture(t.NamedTuple):
+    """Invalid filter coercion value and expected error match."""
+
+    test_id: str
+    value: object
+    match: str
+
+
+INVALID_CONFIG_FIXTURES = [
+    InvalidConfigFixture("none", None, "filter"),
+    InvalidConfigFixture("empty-sequence", [], "nonempty"),
+    InvalidConfigFixture(
+        "sequence-with-auto", ["blob:none", "auto"], r"filter\[1\].*auto"
+    ),
+    InvalidConfigFixture("sequence-single-auto", [Auto()], r"filter\[0\].*auto"),
+    InvalidConfigFixture("sequence-invalid-item", ["blob:none", "wat"], r"filter\[1\]"),
+    InvalidConfigFixture(
+        "extra-field-blob-none", {"kind": "blob:none", "depth": 1}, "depth"
+    ),
+    InvalidConfigFixture("missing-limit", {"kind": "blob:limit"}, "limit"),
+    InvalidConfigFixture("wrong-field-tree", {"kind": "tree", "limit": 1}, "limit"),
+    InvalidConfigFixture("unknown-kind", {"kind": "unknown"}, "kind"),
+    InvalidConfigFixture(
+        "combine-empty-filters", {"kind": "combine", "filters": []}, "filters"
+    ),
+    InvalidConfigFixture(
+        "combine-string-filters", {"kind": "combine", "filters": "blob:none"}, "filters"
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("value", "match"),
-    [
-        (None, "filter"),
-        ([], "nonempty"),
-        (["blob:none", "auto"], r"filter\[1\].*auto"),
-        (["blob:none", "wat"], r"filter\[1\]"),
-        ({"kind": "blob:none", "depth": 1}, "depth"),
-        ({"kind": "blob:limit"}, "limit"),
-        ({"kind": "tree", "limit": 1}, "limit"),
-        ({"kind": "unknown"}, "kind"),
-        ({"kind": "combine", "filters": []}, "filters"),
-        ({"kind": "combine", "filters": "blob:none"}, "filters"),
-    ],
+    [(fixture.value, fixture.match) for fixture in INVALID_CONFIG_FIXTURES],
+    ids=[fixture.test_id for fixture in INVALID_CONFIG_FIXTURES],
 )
 def test_filter_coercion_rejects_invalid_config(
     value: object,

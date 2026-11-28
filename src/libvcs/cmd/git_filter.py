@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import re
 import typing as t
-from collections.abc import Mapping, Sequence
 
 _MAX_UINT = 2**64 - 1
 _MAX_NESTING = 32
@@ -71,7 +71,7 @@ def _validate_oid(value: object) -> None:
         raise ValueError(msg)
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class BlobNone:
     """Omit all blobs until Git needs them."""
 
@@ -86,12 +86,19 @@ class BlobNone:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class BlobLimit:
-    """Omit blobs at or above a byte limit."""
+    """Omit blobs at or above a byte limit.
+
+    Attributes
+    ----------
+    limit : int | str
+        Byte threshold as an unsigned 64-bit integer or Git unsigned-long
+        string (such as ``"4m"`` or ``"001024"``). Plain decimal strings
+        normalize to ``int``.
+    """
 
     limit: int | str
-    """Byte count as an integer or Git unsigned-long string."""
 
     kind: t.ClassVar[t.Literal["blob:limit"]] = "blob:limit"
 
@@ -112,12 +119,18 @@ class BlobLimit:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class TreeDepth:
-    """Omit trees and blobs at or beyond a traversal depth."""
+    """Omit trees and blobs at or beyond a traversal depth.
+
+    Attributes
+    ----------
+    depth : int
+        Maximum unsigned 64-bit traversal depth (``0`` omits all trees and
+        blobs from the root commit).
+    """
 
     depth: int
-    """Maximum unsigned 64-bit traversal depth."""
 
     kind: t.ClassVar[t.Literal["tree"]] = "tree"
 
@@ -134,12 +147,17 @@ class TreeDepth:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class ObjectType:
-    """Include one Git object type."""
+    """Include one Git object type.
+
+    Attributes
+    ----------
+    type : {"blob", "tree", "commit", "tag"}
+        Git object type retained during pack transfer.
+    """
 
     type: t.Literal["blob", "tree", "commit", "tag"]
-    """Git object type to include."""
 
     kind: t.ClassVar[t.Literal["object:type"]] = "object:type"
 
@@ -158,12 +176,17 @@ class ObjectType:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class SparseOid:
-    """Read sparse-checkout patterns from a Git object."""
+    """Read sparse-checkout patterns from a Git object.
+
+    Attributes
+    ----------
+    oid : str
+        Object name or ref path holding sparse-checkout patterns on the remote.
+    """
 
     oid: str
-    """Object name containing sparse-checkout patterns."""
 
     kind: t.ClassVar[t.Literal["sparse:oid"]] = "sparse:oid"
 
@@ -180,7 +203,7 @@ class SparseOid:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Auto:
     """Let Git choose the filter from server recommendations."""
 
@@ -195,12 +218,18 @@ class Auto:
         return self.to_spec()
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Combine:
-    """Apply each child filter as one Git combine filter."""
+    """Apply each child filter as one Git combine filter.
+
+    Attributes
+    ----------
+    filters : tuple[GitFilter, ...]
+        Nonempty tuple of child filters, excluding :class:`Auto`, nested at
+        most 32 levels deep.
+    """
 
     filters: tuple[GitFilter, ...]
-    """Nonempty tuple of child filters."""
 
     kind: t.ClassVar[t.Literal["combine"]] = "combine"
 
@@ -241,7 +270,12 @@ GitFilter: t.TypeAlias = (
 )
 """A validated Git partial-clone filter."""
 
-GitFilterInput: t.TypeAlias = GitFilter | str | Mapping[str, object] | Sequence[object]
+GitFilterInput: t.TypeAlias = (
+    GitFilter
+    | str
+    | collections.abc.Mapping[str, object]
+    | collections.abc.Sequence[object]
+)
 """A filter model, spec, kind-tagged mapping, or nonempty sequence."""
 
 _FILTER_TYPES = (BlobNone, BlobLimit, TreeDepth, ObjectType, SparseOid, Auto, Combine)
@@ -292,6 +326,29 @@ def _decode_subfilter(spec: str) -> str:
         raise ValueError(msg) from error
 
 
+_T = t.TypeVar("_T")
+
+
+def _coerce_children(
+    items: collections.abc.Sequence[_T],
+    *,
+    label: str,
+    convert: collections.abc.Callable[[_T], GitFilter],
+) -> tuple[GitFilter, ...]:
+    children: list[GitFilter] = []
+    for index, item in enumerate(items):
+        try:
+            child = convert(item)
+        except ValueError as error:
+            msg = f"{label}[{index}]: {error}"
+            raise ValueError(msg) from None
+        if isinstance(child, Auto):
+            msg = f"{label}[{index}]: auto cannot be combined"
+            raise ValueError(msg)
+        children.append(child)
+    return tuple(children)
+
+
 def _parse_filter(spec: str, *, depth: int) -> GitFilter:
     if depth > _MAX_NESTING:
         msg = f"filter nesting exceeds {_MAX_NESTING} levels"
@@ -324,29 +381,52 @@ def _parse_filter(spec: str, *, depth: int) -> GitFilter:
         if not raw_children or any(not child for child in raw_children):
             msg = "combine filters must contain nonempty children"
             raise ValueError(msg)
-        children: list[GitFilter] = []
-        for index, raw_child in enumerate(raw_children):
-            try:
-                child = _parse_filter(_decode_subfilter(raw_child), depth=depth + 1)
-            except ValueError as error:
-                msg = f"filters[{index}]: {error}"
-                raise ValueError(msg) from None
-            if isinstance(child, Auto):
-                msg = f"filters[{index}]: auto cannot be combined"
-                raise ValueError(msg)
-            children.append(child)
-        return Combine(tuple(children))
+        return Combine(
+            _coerce_children(
+                raw_children,
+                label="filters",
+                convert=lambda raw_child: _parse_filter(
+                    _decode_subfilter(raw_child), depth=depth + 1
+                ),
+            )
+        )
     msg = f"invalid filter spec {spec!r}"
     raise ValueError(msg)
 
 
 def parse_filter(spec: str) -> GitFilter:
-    """Parse one Git filter specification without running Git."""
+    """Parse one Git filter specification without running Git.
+
+    Parameters
+    ----------
+    spec : str
+        Native ``--filter=<spec>`` string, including ``combine:`` percent
+        escapes.
+
+    Returns
+    -------
+    GitFilter
+        Validated filter model corresponding to ``spec``.
+
+    Raises
+    ------
+    ValueError
+        If ``spec`` is empty, contains NUL or newlines, exceeds 64-bit bounds
+        or 32 nesting levels, embeds ``auto`` inside ``combine:``, or violates
+        Git's filter grammar.
+
+    Examples
+    --------
+    >>> parse_filter("blob:limit=4m")
+    BlobLimit(limit='4m')
+    >>> parse_filter("combine:blob:none+tree:1")
+    Combine(filters=(BlobNone(), TreeDepth(depth=1)))
+    """
     return _parse_filter(spec, depth=0)
 
 
 def _check_mapping_fields(
-    value: Mapping[str, object],
+    value: collections.abc.Mapping[str, object],
     *,
     expected: frozenset[str],
 ) -> None:
@@ -361,7 +441,9 @@ def _check_mapping_fields(
         raise ValueError(msg)
 
 
-def _from_mapping(value: Mapping[str, object], *, depth: int) -> GitFilter:
+def _from_mapping(
+    value: collections.abc.Mapping[str, object], *, depth: int
+) -> GitFilter:
     if depth > _MAX_NESTING:
         msg = f"filter nesting exceeds {_MAX_NESTING} levels"
         raise ValueError(msg)
@@ -393,30 +475,48 @@ def _from_mapping(value: Mapping[str, object], *, depth: int) -> GitFilter:
         _check_mapping_fields(value, expected=frozenset(("kind", "filters")))
         raw_filters = value["filters"]
         if (
-            not isinstance(raw_filters, Sequence)
+            not isinstance(raw_filters, collections.abc.Sequence)
             or isinstance(raw_filters, (str, bytes, bytearray))
             or not raw_filters
         ):
             msg = "filters must be a nonempty sequence"
             raise ValueError(msg)
-        filters: list[GitFilter] = []
-        for index, raw_filter in enumerate(raw_filters):
-            try:
-                child = _coerce_filter(raw_filter, depth=depth + 1)
-            except ValueError as error:
-                msg = f"filters[{index}]: {error}"
-                raise ValueError(msg) from None
-            if isinstance(child, Auto):
-                msg = f"filters[{index}]: auto cannot be combined"
-                raise ValueError(msg)
-            filters.append(child)
-        return Combine(tuple(filters))
+        return Combine(
+            _coerce_children(
+                raw_filters,
+                label="filters",
+                convert=lambda raw_filter: _coerce_filter(raw_filter, depth=depth + 1),
+            )
+        )
     msg = f"unknown kind {kind!r}"
     raise ValueError(msg)
 
 
-def from_mapping(value: Mapping[str, object]) -> GitFilter:
-    """Build one Git filter from a kind-tagged mapping."""
+def from_mapping(value: collections.abc.Mapping[str, object]) -> GitFilter:
+    """Build one Git filter from a kind-tagged mapping.
+
+    Parameters
+    ----------
+    value : Mapping[str, object]
+        Mapping carrying ``"kind"`` and the exact required fields for that
+        filter kind.
+
+    Returns
+    -------
+    GitFilter
+        Validated filter model built from ``value``.
+
+    Raises
+    ------
+    ValueError
+        If ``"kind"`` is missing or unknown, any required field is absent or
+        unsupported, or field values fail filter validation.
+
+    Examples
+    --------
+    >>> from_mapping({"kind": "tree", "depth": 0})
+    TreeDepth(depth=0)
+    """
     return _from_mapping(value, depth=0)
 
 
@@ -428,52 +528,93 @@ def _coerce_filter(value: object, *, depth: int) -> GitFilter:
         return value
     if isinstance(value, str):
         return _parse_filter(value, depth=depth)
-    if isinstance(value, Mapping):
+    if isinstance(value, collections.abc.Mapping):
         return _from_mapping(value, depth=depth)
-    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+    if isinstance(value, collections.abc.Sequence) and not isinstance(
+        value, (bytes, bytearray)
+    ):
         if not value:
             msg = "filter sequence must be nonempty"
             raise ValueError(msg)
-        filters: list[GitFilter] = []
-        for index, item in enumerate(value):
-            try:
-                child = _coerce_filter(item, depth=depth + 1)
-            except ValueError as error:
-                msg = f"filter[{index}]: {error}"
-                raise ValueError(msg) from None
-            if isinstance(child, Auto):
-                msg = f"filter[{index}]: auto cannot be combined"
-                raise ValueError(msg)
-            filters.append(child)
-        return Combine(tuple(filters))
+        return Combine(
+            _coerce_children(
+                value,
+                label="filter",
+                convert=lambda item: _coerce_filter(item, depth=depth + 1),
+            )
+        )
     msg = "filter must be a model, spec string, mapping, or nonempty sequence"
     raise ValueError(msg)
 
 
 def coerce_filter(value: object) -> GitFilter:
-    """Validate and convert one accepted filter value to a model."""
+    """Validate and convert one accepted filter value to a model.
+
+    Parameters
+    ----------
+    value : object
+        A filter dataclass, native spec string, kind-tagged mapping, or
+        nonempty sequence of non-``auto`` filter inputs.
+
+    Returns
+    -------
+    GitFilter
+        Validated filter model (sequences return :class:`Combine`).
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is ``None``, empty, an unsupported type, or invalid under
+        Git's filter rules.
+
+    Examples
+    --------
+    >>> coerce_filter(["blob:none", {"kind": "tree", "depth": 1}])
+    Combine(filters=(BlobNone(), TreeDepth(depth=1)))
+    """
     return _coerce_filter(value, depth=0)
 
 
 def filter_specs(value: GitFilterInput | None) -> tuple[str, ...]:
-    """Return canonical specs, preserving one flag per sequence item."""
+    """Return canonical specs, preserving one flag per sequence item.
+
+    Parameters
+    ----------
+    value : GitFilterInput | None
+        Optional filter input. Sequences emit one ``--filter`` spec per item
+        rather than collapsing into a single ``combine:`` spec.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Canonical filter specifications, or ``()`` when ``value`` is ``None``.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` or any sequence element fails filter validation, or if a
+        sequence contains ``auto``.
+
+    Examples
+    --------
+    >>> filter_specs(["blob:none", TreeDepth(2)])
+    ('blob:none', 'tree:2')
+    >>> filter_specs(None)
+    ()
+    """
     if value is None:
         return ()
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+    if isinstance(value, collections.abc.Sequence) and not isinstance(
+        value, (str, bytes, bytearray)
+    ):
         if not value:
             msg = "filter sequence must be nonempty"
             raise ValueError(msg)
-        filters: list[GitFilter] = []
-        for index, item in enumerate(value):
-            try:
-                child = _coerce_filter(item, depth=0)
-            except ValueError as error:
-                msg = f"filter[{index}]: {error}"
-                raise ValueError(msg) from None
-            if isinstance(child, Auto):
-                msg = f"filter[{index}]: auto cannot be combined"
-                raise ValueError(msg)
-            filters.append(child)
+        filters = _coerce_children(
+            value,
+            label="filter",
+            convert=lambda item: _coerce_filter(item, depth=0),
+        )
         return tuple(item.to_spec() for item in filters)
     return (coerce_filter(value).to_spec(),)
 
