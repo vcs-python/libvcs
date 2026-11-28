@@ -68,7 +68,9 @@ dependencies = ["libvcs>=0.45,<0.46"]
 `GitSync`, `HgSync`, and `SvnSync` give the same two calls regardless of the
 underlying VCS: `obtain()` clones if the path does not exist yet, and
 `update_repo()` does that or fetches and updates an existing checkout — call
-it either way and let libvcs decide.
+it either way and let libvcs decide. By default (`SyncPolicy(dirty="abort")`),
+`update_repo()` refuses to overwrite uncommitted local changes; pass
+`SyncPolicy(dirty="preserve")` to retain recoverable changes across an update.
 
 [**Learn more about Synchronization**](https://libvcs.git-pull.com/sync/)
 

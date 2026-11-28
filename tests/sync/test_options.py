@@ -18,6 +18,7 @@ from libvcs import (
     HgSync,
     SvnOptions,
     SvnSync,
+    SyncTarget,
     WorkingCopyPosition,
 )
 from libvcs._internal.shortcuts import create_project
@@ -251,6 +252,25 @@ def test_create_project_forwards_backend_options(tmp_path: pathlib.Path) -> None
         )
 
 
+def test_create_project_forwards_hg_remotes(
+    tmp_path: pathlib.Path, hg_repo: HgSync
+) -> None:
+    """The factory applies Mercurial fetch and push destinations separately."""
+    from libvcs import HgRemote
+
+    remote = HgRemote(
+        "upstream", hg_repo.path.as_uri(), (tmp_path / "push-only").as_uri()
+    )
+    repo = create_project(
+        url=hg_repo.url,
+        path=tmp_path / "checkout",
+        vcs="hg",
+        remotes={"upstream": remote},
+    )
+    assert repo.update_repo().ok
+    assert repo.remotes()["upstream"] == remote
+
+
 def test_git_disabled_tls_option_runs_native_clone_and_fetch(
     tmp_path: pathlib.Path,
     git_remote_repo: pathlib.Path,
@@ -294,33 +314,47 @@ def test_git_options_forward_clone_filter_depth_and_tls_polarity(
 
 
 def test_git_tls_option_applies_to_existing_checkout_network_operations(
-    tmp_path: pathlib.Path,
+    git_repo: GitSync,
     mocker: MockerFixture,
 ) -> None:
-    """Disabled verification reaches fetch and existing submodule updates."""
-    (tmp_path / ".git").mkdir()
-    repo = GitSync(
-        url="https://example.com/repo.git",
-        path=tmp_path,
-        options=GitOptions(tls_verify=False),
-    )
-    mocker.patch.object(repo.cmd, "symbolic_ref", return_value="main")
-    mocker.patch.object(repo.cmd, "rev_list", side_effect=["head", "next"])
-    mocker.patch.object(repo.cmd, "show_ref", return_value="next refs/heads/main\n")
-    mocker.patch.object(repo, "get_current_remote_name", return_value="origin")
-    fetch = mocker.patch.object(repo.cmd, "fetch", return_value="")
-    mocker.patch.object(repo.cmd, "checkout", return_value="")
-    submodules = mocker.patch.object(repo.cmd.submodule, "update", return_value="")
+    """Disabled verification reaches fetch and clean submodule updates."""
+    git_repo.options = GitOptions(tls_verify=False)
+    commands = mocker.spy(git_repo.cmd, "run")
+    submodules = mocker.spy(git_repo.cmd.submodule, "update")
 
-    result = repo.update_repo()
+    result = git_repo.update_repo()
 
-    assert result.ok
-    assert fetch.call_args.kwargs["config"] == {"http.sslVerify": False}
+    assert result.ok, result.errors
+    fetch = next(call for call in commands.call_args_list if call.args[0][0] == "fetch")
+    assert fetch.kwargs["config"] == {"http.sslVerify": False}
+    assert "--all" in fetch.args[0]
     assert submodules.call_args.kwargs["config"] == {"http.sslVerify": False}
+
+
+def test_git_target_fetches_named_remote(git_repo: GitSync) -> None:
+    """A configured target can resolve a remote other than the default origin."""
+    original = git_repo.get_position()
+    git_repo.cmd.run(
+        ["remote", "add", "secondary", git_repo.url], check_returncode=True
+    )
+
+    result = git_repo.update_repo(
+        target=SyncTarget(branch=original.ref_name, remote="secondary")
+    )
+
+    assert result.ok, result.errors
+    assert (
+        git_repo.cmd.run(
+            ["rev-parse", f"refs/remotes/secondary/{original.ref_name}"],
+            check_returncode=True,
+        ).strip()
+        == original.revision
+    )
 
 
 def test_hg_options_forward_clone_and_network_update(
     tmp_path: pathlib.Path,
+    hg_repo: HgSync,
     mocker: MockerFixture,
 ) -> None:
     """Mercurial transport options reach clone and pull operations."""
@@ -349,19 +383,23 @@ def test_hg_options_forward_clone_and_network_update(
         "check_returncode": True,
     }
 
-    (tmp_path / ".hg").mkdir()
-    pull = mocker.patch.object(repo.cmd, "pull", return_value="")
-    repo.update_repo()
+    hg_repo.options = options
+    pull = mocker.patch.object(hg_repo.cmd, "pull", return_value="")
+    result = hg_repo.update_repo()
+    assert result.ok, result.errors
     assert pull.call_args.kwargs == {
-        "update": True,
+        "source": None,
+        "update": False,
         "ssh": "ssh -i key",
         "remote_cmd": "hg-custom",
         "insecure": True,
+        "check_returncode": True,
     }
 
 
 def test_svn_options_forward_checkout_and_update(
     tmp_path: pathlib.Path,
+    svn_remote_repo: pathlib.Path,
     mocker: MockerFixture,
 ) -> None:
     """Subversion checkout and network update receive their typed options."""
@@ -390,16 +428,21 @@ def test_svn_options_forward_checkout_and_update(
         "check_returncode": True,
     }
 
-    (tmp_path / ".svn").mkdir()
-    repo.update_repo()
-    assert checkout.call_args.kwargs == {
-        "url": repo.url,
-        "revision": None,
+    native = SvnSync(
+        url=svn_remote_repo.as_uri(), path=tmp_path / "native", options=options
+    )
+    native.obtain()
+    run = mocker.spy(native.cmd, "run")
+    result = native.update_repo()
+    assert result.ok, result.errors
+    update = next(call for call in run.call_args_list if call.args[0][0] == "update")
+    assert update.kwargs == {
         "username": "reader",
         "password": "secret",
         "trust_server_cert": True,
-        "ignore_externals": True,
         "non_interactive": True,
-        "quiet": True,
         "check_returncode": True,
     }
+    assert "--ignore-externals" in update.args[0]
+    assert "--accept" in update.args[0]
+    assert "postpone" in update.args[0]

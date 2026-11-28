@@ -43,6 +43,124 @@ class WorkingCopyPosition:
     switched: bool = False
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class SyncTarget:
+    """Select one backend ref; omission from a sync call follows the current ref.
+
+    Attributes
+    ----------
+    branch : str | None
+        Branch or Mercurial bookmark to follow; mutually exclusive with ``tag``,
+        ``commit``, and ``rev``.
+    tag : str | None
+        Tag name to check out detached; unsupported on Subversion.
+    commit : str | None
+        Commit or changeset identifier to check out detached; unsupported on
+        Subversion.
+    rev : str | int | None
+        Backend revision selector (branch/tag/commit fallback on Git and
+        Mercurial; nonnegative revision number or ``"HEAD"`` on Subversion).
+    remote : str | None
+        Remote alias supplying branch or revision refs; unsupported on
+        Subversion.
+    """
+
+    branch: str | None = None
+    tag: str | None = None
+    commit: str | None = None
+    rev: str | int | None = None
+    remote: str | None = None
+
+    def __post_init__(self) -> None:
+        """Reject ambiguous targets and option-like native arguments."""
+        selectors = (self.branch, self.tag, self.commit, self.rev)
+        if sum(value is not None for value in selectors) != 1:
+            msg = "target requires exactly one of branch, tag, commit, or rev"
+            raise ValueError(msg)
+        for name in ("branch", "tag", "commit", "rev", "remote"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if name == "rev" and type(value) is int and value >= 0:
+                continue
+            if not isinstance(value, str):
+                msg = f"{name} must be a string" + (
+                    " or nonnegative integer" if name == "rev" else ""
+                )
+                raise TypeError(msg)
+            if not value or value.startswith("-") or "\0" in value:
+                msg = f"{name} must be nonempty without a leading '-' or NUL"
+                raise ValueError(msg)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SyncPolicy:
+    """Control configured-target drift and local changes independently.
+
+    Attributes
+    ----------
+    drift : {"keep", "follow", "warn"}
+        How existing checkouts react when their position differs from the
+        resolved target (``"follow"`` updates; ``"keep"`` and ``"warn"`` leave
+        existing checkouts unchanged offline).
+    dirty : {"abort", "preserve", "discard"}
+        How updates treat uncommitted local changes (``"abort"`` refuses the
+        update; ``"preserve"`` captures and restores changes with a retained
+        :class:`RecoveryToken`; ``"discard"`` removes supported local changes).
+    """
+
+    drift: t.Literal["keep", "follow", "warn"] = "follow"
+    dirty: t.Literal["abort", "preserve", "discard"] = "abort"
+
+    def __post_init__(self) -> None:
+        """Reject unsupported policies before repository access."""
+        if self.drift not in ("keep", "follow", "warn"):
+            msg = "drift must be keep, follow, or warn"
+            raise ValueError(msg)
+        if self.dirty not in ("abort", "preserve", "discard"):
+            msg = "dirty must be abort, preserve, or discard"
+            raise ValueError(msg)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class RecoveryToken:
+    """Identify retained private recovery material until explicit release.
+
+    Attributes
+    ----------
+    id : str
+        Unique operation identifier within the recovery store.
+    backend : str
+        VCS backend that captured the material (``"git"``, ``"hg"``, or
+        ``"svn"``).
+    location : str
+        Filesystem path to the private token directory holding the operation
+        record and sealed material.
+    """
+
+    id: str
+    backend: str
+    location: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SyncConflict:
+    """Identify a conflicting relative path and its stable backend reason.
+
+    Attributes
+    ----------
+    path : str
+        Working-copy path relative to the repository root.
+    reason : str
+        Backend conflict classification, such as ``"text"``, ``"binary"``,
+        ``"tree"``, ``"untracked-obstruction"``, or
+        ``"missing-intent-upstream-changed"``.
+    """
+
+    path: str
+    reason: str
+
+
 @dataclasses.dataclass
 class SyncError:
     """An error encountered during a sync step.
@@ -85,6 +203,17 @@ class SyncResult:
     errors : list[SyncError]
         Errors recorded during the sync, in the order they happened. Empty
         while the sync is still clean.
+    recovery : RecoveryToken | None
+        Token identifying retained local-change recovery material, or ``None``
+        when no capture began.
+    update_state : {"not-started", "completed", "failed", "unknown"}
+        Outcome of advancing or creating the target checkout.
+    preservation_state : str
+        Outcome of capturing and restoring local changes under
+        ``SyncPolicy(dirty="preserve")`` (``"not-needed"``, ``"saved"``,
+        ``"restored"``, ``"conflicted"``, ``"failed"``, or ``"unknown"``).
+    conflicts : tuple[SyncConflict, ...]
+        Unresolved working-copy conflicts detected after update or restoration.
 
     Examples
     --------
@@ -106,6 +235,15 @@ class SyncResult:
 
     ok: bool = True
     errors: list[SyncError] = dataclasses.field(default_factory=list)
+
+    recovery: RecoveryToken | None = None
+    update_state: t.Literal["not-started", "completed", "failed", "unknown"] = (
+        "not-started"
+    )
+    preservation_state: t.Literal[
+        "not-needed", "saved", "restored", "conflicted", "failed", "unknown"
+    ] = "not-needed"
+    conflicts: tuple[SyncConflict, ...] = ()
 
     def __bool__(self) -> bool:
         """Return True if the sync succeeded without errors.
@@ -316,7 +454,94 @@ class BaseSync:
         )
 
     def get_position(self) -> WorkingCopyPosition:
-        """Read the backend's local checkout metadata without contacting a remote."""
+        """Read the backend's local checkout metadata without contacting a remote.
+
+        Returns
+        -------
+        WorkingCopyPosition
+            Current revision, ref identity, and attachment flags.
+        """
+        raise NotImplementedError
+
+    def resolve_target(self, target: SyncTarget | None = None) -> WorkingCopyPosition:
+        """Resolve a target from available metadata without fetching or checking out.
+
+        Parameters
+        ----------
+        target : SyncTarget | None, optional
+            Explicit target selector; defaults to the constructor ``rev`` or
+            the checkout's current tracked ref.
+
+        Returns
+        -------
+        WorkingCopyPosition
+            Resolved revision and ref identity from local metadata.
+
+        Raises
+        ------
+        ValueError
+            If ``target`` is unsupported for the backend or cannot be resolved
+            offline.
+        """
+        raise NotImplementedError
+
+    def is_dirty(self) -> bool:
+        """Read native local-change metadata without contacting a remote.
+
+        Returns
+        -------
+        bool
+            ``True`` when tracked modifications, schedules, or untracked files
+            are present.
+        """
+        raise NotImplementedError
+
+    def list_recoveries(self) -> tuple[SyncResult, ...]:
+        """List retained and interrupted operations without resuming their updates.
+
+        Returns
+        -------
+        tuple[SyncResult, ...]
+            Snapshots carrying each retained :class:`RecoveryToken` and any
+            record or material validation errors.
+        """
+        raise NotImplementedError
+
+    def recover_changes(
+        self, token: RecoveryToken, *, destination: StrPath
+    ) -> SyncResult:
+        """Recover original state into a new destination while retaining the token.
+
+        Parameters
+        ----------
+        token : RecoveryToken
+            Token returned by ``update_repo()`` or ``list_recoveries()``.
+        destination : StrPath
+            Absent target directory outside the source checkout and recovery
+            store; its parent directory must already exist.
+
+        Returns
+        -------
+        SyncResult
+            Offline recovery outcome with ``token`` retained for repeat use
+            until :meth:`release_changes` is called.
+        """
+        raise NotImplementedError
+
+    def release_changes(self, token: RecoveryToken) -> None:
+        """Release owned recovery material explicitly, without changing the checkout.
+
+        Parameters
+        ----------
+        token : RecoveryToken
+            Token whose verified private artifacts should be deleted.
+
+        Raises
+        ------
+        ValueError
+            If ``token`` does not match this backend/store or its owned
+            material is missing or ambiguous.
+        """
         raise NotImplementedError
 
     def ensure_dir(self, *args: t.Any, **kwargs: t.Any) -> bool:
