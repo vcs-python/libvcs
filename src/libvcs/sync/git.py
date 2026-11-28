@@ -948,6 +948,29 @@ class GitSync(BaseSync):
         state means creation began but did not report completion; a completed
         update with errors means subsequent submodule or lock setup failed.
         ``lock_reason`` implies ``lock=True``.
+
+        Parameters
+        ----------
+        destination : StrPath
+            Absent target directory for the linked worktree.
+        target : SyncTarget
+            Branch, tag, commit, or revision selector to resolve after fetching.
+        detach : bool, default: False
+            Create the checkout with ``--detach`` even when ``target`` names a
+            branch.
+        lock : bool, default: False
+            Lock the new worktree via ``git worktree lock`` after creation.
+        lock_reason : str | None, optional
+            Reason recorded by ``git worktree lock --reason``; implies
+            ``lock=True``.
+        set_remotes : bool, default: False
+            Apply configured remotes before fetching.
+
+        Returns
+        -------
+        SyncResult
+            Outcome carrying ``update_state`` and any retained recovery refusal
+            or native step errors.
         """
         result = SyncResult()
         step = "precondition"
@@ -1037,6 +1060,26 @@ class GitSync(BaseSync):
 
         ``detach=True`` checks out the resolved target without attaching its
         branch. Resolution happens after fetching, under the same ownership lock.
+
+        Parameters
+        ----------
+        set_remotes : bool, default: False
+            Apply configured remotes before fetching when ``policy.drift``
+            follows the target.
+        target : SyncTarget | None, optional
+            Target selector overriding the constructor ``rev``; defaults to the
+            checkout's tracked ref.
+        policy : SyncPolicy | None, optional
+            Drift and dirty-checkout policy; defaults to
+            ``SyncPolicy(drift="follow", dirty="abort")``.
+        detach : bool, default: False
+            Check out the resolved target revision detached rather than
+            attaching a branch.
+
+        Returns
+        -------
+        SyncResult
+            Update, preservation, conflict, and recovery token outcomes.
         """
         result = SyncResult()
         policy = policy or SyncPolicy()

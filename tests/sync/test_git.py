@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections.abc
+import concurrent.futures
 import datetime
 import os
 import pathlib
@@ -13,8 +15,6 @@ import sys
 import textwrap
 import time
 import typing as t
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -39,9 +39,11 @@ if not shutil.which("git"):
     pytestmark = pytest.mark.skip(reason="git is not available")
 
 
-ProjectTestFactory = Callable[..., GitSync]
-ProjectTestFactoryLazyKwargs = Callable[..., dict[str, str]]
-ProjectTestFactoryRemoteLazyExpected = Callable[..., dict[str, GitRemote]]
+ProjectTestFactory = collections.abc.Callable[..., GitSync]
+ProjectTestFactoryLazyKwargs = collections.abc.Callable[..., dict[str, str]]
+ProjectTestFactoryRemoteLazyExpected = collections.abc.Callable[
+    ..., dict[str, GitRemote]
+]
 
 
 @pytest.mark.parametrize("drift", ["follow", "keep", "warn"])
@@ -329,7 +331,7 @@ def test_create_worktree_owns_native_add(
             "    assert connection.recv(1) == b'x'\n"
         )
         hook.chmod(0o755)
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(
                 git_repo.create_worktree,
                 destination,
