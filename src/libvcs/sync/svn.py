@@ -31,9 +31,25 @@ from .base import BaseSync, SyncResult, WorkingCopyPosition
 logger = logging.getLogger(__name__)
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class SvnOptions:
-    """Backend-specific options for Subversion synchronization."""
+    """Backend-specific options for Subversion synchronization.
+
+    Attributes
+    ----------
+    username : str | None
+        Authentication username passed as ``--username``, or ``None``.
+    password : str | None
+        Authentication password passed as ``--password`` and omitted from
+        ``repr()``, or ``None``.
+    depth : {"empty", "files", "immediates", "infinity"} | None
+        Ambient working-copy depth passed to ``svn checkout``, or ``None``.
+    trust_server_cert : bool
+        Pass ``--trust-server-cert`` during non-interactive HTTPS operations
+        when ``True``.
+    ignore_externals : bool
+        Omit externals definitions during ``svn checkout`` when ``True``.
+    """
 
     username: str | None = None
     password: str | None = dataclasses.field(default=None, repr=False)
@@ -73,7 +89,7 @@ class SvnSync(BaseSync):
     bin_name = "svn"
     schemes = ("svn", "svn+ssh", "svn+http", "svn+https", "svn+svn")
     cmd: Svn
-    options_type = SvnOptions
+    options_type: t.ClassVar[type[SvnOptions]] = SvnOptions
 
     def __init__(
         self,
@@ -108,13 +124,6 @@ class SvnSync(BaseSync):
         )
 
         self.cmd = Svn(path=path, progress_callback=self.progress_callback)
-
-    def _user_pw_args(self) -> list[t.Any]:
-        args = []
-        for param_name in ["svn_username", "svn_password"]:
-            if hasattr(self, param_name):
-                args.extend(["--" + param_name[4:], getattr(self, param_name)])
-        return args
 
     def obtain(self, quiet: bool | None = None, *args: t.Any, **kwargs: t.Any) -> None:
         """Check out a working copy from a SVN repository."""

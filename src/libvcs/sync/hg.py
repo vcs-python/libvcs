@@ -25,9 +25,25 @@ from .base import BaseSync, SyncResult, WorkingCopyPosition
 logger = logging.getLogger(__name__)
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class HgOptions:
-    """Backend-specific options for Mercurial synchronization."""
+    """Backend-specific options for Mercurial synchronization.
+
+    Attributes
+    ----------
+    ssh : str | None
+        Custom SSH command passed as ``--ssh``, or ``None`` for Mercurial's
+        default.
+    remote_cmd : str | None
+        Remote ``hg`` executable path passed as ``--remotecmd``, or ``None``.
+    pull : bool
+        Force pull protocol over local hardlink cloning when ``True``.
+    stream : bool
+        Clone with uncompressed streaming data transfer when ``True``.
+    tls_verify : bool
+        Whether Mercurial verifies HTTPS certificates (``False`` passes
+        ``--insecure``).
+    """
 
     ssh: str | None = None
     remote_cmd: str | None = None
@@ -57,7 +73,7 @@ class HgSync(BaseSync):
     bin_name = "hg"
     schemes = ("hg", "hg+http", "hg+https", "hg+file")
     cmd: Hg
-    options_type = HgOptions
+    options_type: t.ClassVar[type[HgOptions]] = HgOptions
 
     def __init__(
         self,

@@ -153,7 +153,7 @@ def test_git_sync_auto_clone_rejects_present_submodules(
     init = mocker.patch.object(repo.cmd.submodule, "init", return_value="")
     update = mocker.patch.object(repo.cmd.submodule, "update", return_value="")
 
-    with pytest.raises(ValueError, match=r"auto.*submodule"):
+    with pytest.raises(ValueError, match=r"options\.filter: auto.*submodule"):
         repo.obtain()
 
     clone.assert_called_once()

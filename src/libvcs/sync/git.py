@@ -41,9 +41,23 @@ from libvcs.sync.base import (
 logger = logging.getLogger(__name__)
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class GitOptions:
-    """Backend-specific options for Git synchronization."""
+    """Backend-specific options for Git synchronization.
+
+    Attributes
+    ----------
+    depth : int | None
+        Positive shallow-history depth applied to initial clones and submodules,
+        or ``None`` for full history.
+    filter : GitFilterInput | None
+        Partial-clone object filter normalized to canonical ``--filter`` specs
+        (or :class:`~libvcs.cmd.git_filter.Auto`), or ``None`` for unfiltered
+        clones.
+    tls_verify : bool
+        Whether Git verifies HTTPS certificates (``False`` passes
+        ``-c http.sslVerify=false``).
+    """
 
     depth: int | None = None
     filter: GitFilterInput | None = None
@@ -270,7 +284,7 @@ class GitSync(BaseSync):
     schemes = ("git+http", "git+https", "git+file")
     cmd: Git
     _remotes: GitSyncRemoteDict
-    options_type = GitOptions
+    options_type: t.ClassVar[type[GitOptions]] = GitOptions
 
     def __init__(
         self,
@@ -457,7 +471,7 @@ class GitSync(BaseSync):
             tracked = self.cmd.run(["ls-files", "--stage", "-z"], check_returncode=True)
             if any(entry.startswith("160000 ") for entry in tracked.split("\0")):
                 msg = (
-                    "git_filter: auto cannot be applied to repository submodules; "
+                    "options.filter: auto cannot be applied to repository submodules; "
                     "the parent clone remains at the destination"
                 )
                 raise ValueError(msg)

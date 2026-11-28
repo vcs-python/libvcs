@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import inspect
 import pathlib
@@ -17,6 +18,7 @@ from libvcs import (
     HgSync,
     SvnOptions,
     SvnSync,
+    WorkingCopyPosition,
 )
 from libvcs._internal.shortcuts import create_project
 from libvcs.cmd.git_filter import BlobNone, filter_specs
@@ -25,22 +27,40 @@ if t.TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 
+class OptionsFieldsFixture(t.NamedTuple):
+    """Backend options dataclass and expected field order."""
+
+    test_id: str
+    options_type: type[GitOptions | HgOptions | SvnOptions]
+    field_names: list[str]
+
+
+OPTIONS_FIELDS_FIXTURES = [
+    OptionsFieldsFixture("git", GitOptions, ["depth", "filter", "tls_verify"]),
+    OptionsFieldsFixture(
+        "hg", HgOptions, ["ssh", "remote_cmd", "pull", "stream", "tls_verify"]
+    ),
+    OptionsFieldsFixture(
+        "svn",
+        SvnOptions,
+        [
+            "username",
+            "password",
+            "depth",
+            "trust_server_cert",
+            "ignore_externals",
+        ],
+    ),
+]
+
+
 @pytest.mark.parametrize(
     ("options_type", "field_names"),
     [
-        (GitOptions, ["depth", "filter", "tls_verify"]),
-        (HgOptions, ["ssh", "remote_cmd", "pull", "stream", "tls_verify"]),
-        (
-            SvnOptions,
-            [
-                "username",
-                "password",
-                "depth",
-                "trust_server_cert",
-                "ignore_externals",
-            ],
-        ),
+        (fixture.options_type, fixture.field_names)
+        for fixture in OPTIONS_FIELDS_FIXTURES
     ],
+    ids=[fixture.test_id for fixture in OPTIONS_FIELDS_FIXTURES],
 )
 def test_backend_options_expose_exact_config_fields(
     options_type: type[GitOptions | HgOptions | SvnOptions],
@@ -77,9 +97,14 @@ def test_backend_options_have_secure_neutral_defaults() -> None:
 
 
 def test_backend_options_are_frozen_and_hide_svn_password() -> None:
-    """Options are immutable, and repr never reveals a Subversion password."""
+    """Options and positions use slots, stay immutable, and redact SVN passwords."""
     options = SvnOptions(password="secret")
+    position = WorkingCopyPosition("1", "https://example.com/svn", "url", follows=True)
 
+    assert not hasattr(GitOptions(), "__dict__")
+    assert not hasattr(HgOptions(), "__dict__")
+    assert not hasattr(options, "__dict__")
+    assert not hasattr(position, "__dict__")
     with pytest.raises(dataclasses.FrozenInstanceError):
         options.depth = "files"  # type: ignore[misc]
 
@@ -99,19 +124,40 @@ def test_git_options_validate_depth_and_snapshot_filter() -> None:
         GitOptions(depth=0)
 
 
+class InvalidOptionTypeFixture(t.NamedTuple):
+    """Invalid backend option constructor call."""
+
+    test_id: str
+    factory: collections.abc.Callable[[], object]
+
+
+INVALID_OPTION_TYPE_FIXTURES = [
+    InvalidOptionTypeFixture(
+        "git-tls-int", lambda: GitOptions(tls_verify=t.cast(t.Any, 1))
+    ),
+    InvalidOptionTypeFixture(
+        "hg-ssh-bool", lambda: HgOptions(ssh=t.cast(t.Any, False))
+    ),
+    InvalidOptionTypeFixture("hg-pull-int", lambda: HgOptions(pull=t.cast(t.Any, 1))),
+    InvalidOptionTypeFixture(
+        "svn-username-bool", lambda: SvnOptions(username=t.cast(t.Any, False))
+    ),
+    InvalidOptionTypeFixture(
+        "svn-depth-unknown", lambda: SvnOptions(depth=t.cast(t.Any, "children"))
+    ),
+    InvalidOptionTypeFixture(
+        "svn-externals-int", lambda: SvnOptions(ignore_externals=t.cast(t.Any, 1))
+    ),
+]
+
+
 @pytest.mark.parametrize(
     "factory",
-    [
-        lambda: GitOptions(tls_verify=t.cast(t.Any, 1)),
-        lambda: HgOptions(ssh=t.cast(t.Any, False)),
-        lambda: HgOptions(pull=t.cast(t.Any, 1)),
-        lambda: SvnOptions(username=t.cast(t.Any, False)),
-        lambda: SvnOptions(depth=t.cast(t.Any, "children")),
-        lambda: SvnOptions(ignore_externals=t.cast(t.Any, 1)),
-    ],
+    [fixture.factory for fixture in INVALID_OPTION_TYPE_FIXTURES],
+    ids=[fixture.test_id for fixture in INVALID_OPTION_TYPE_FIXTURES],
 )
 def test_backend_options_reject_wrong_field_types(
-    factory: t.Callable[[], object],
+    factory: collections.abc.Callable[[], object],
 ) -> None:
     """Options reject values outside their documented runtime types."""
     with pytest.raises((TypeError, ValueError)):
@@ -128,14 +174,26 @@ def test_git_options_normalization_preserves_filter_nesting_limit() -> None:
         GitOptions(filter="combine:" + spec)
 
 
+class NulOptionFieldFixture(t.NamedTuple):
+    """Backend option string field rejecting embedded NUL bytes."""
+
+    test_id: str
+    options_type: type[HgOptions | SvnOptions]
+    field: str
+
+
+NUL_OPTION_FIELD_FIXTURES = [
+    NulOptionFieldFixture("hg-ssh", HgOptions, "ssh"),
+    NulOptionFieldFixture("hg-remote-cmd", HgOptions, "remote_cmd"),
+    NulOptionFieldFixture("svn-username", SvnOptions, "username"),
+    NulOptionFieldFixture("svn-password", SvnOptions, "password"),
+]
+
+
 @pytest.mark.parametrize(
     ("options_type", "field"),
-    [
-        (HgOptions, "ssh"),
-        (HgOptions, "remote_cmd"),
-        (SvnOptions, "username"),
-        (SvnOptions, "password"),
-    ],
+    [(fixture.options_type, fixture.field) for fixture in NUL_OPTION_FIELD_FIXTURES],
+    ids=[fixture.test_id for fixture in NUL_OPTION_FIELD_FIXTURES],
 )
 def test_backend_options_reject_nul_before_command_creation(
     options_type: type[HgOptions | SvnOptions],

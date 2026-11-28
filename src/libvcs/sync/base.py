@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import logging
 import pathlib
 import typing as t
-from collections.abc import Sequence
 from urllib import parse as urlparse
 
 from libvcs._internal.run import _CMD, CmdLoggingAdapter, ProgressCallbackProtocol, run
@@ -15,7 +15,7 @@ from libvcs._internal.types import StrPath
 logger = logging.getLogger(__name__)
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class WorkingCopyPosition:
     """Describe a checkout using the backend's local metadata.
 
@@ -300,7 +300,7 @@ class BaseSync:
         if cwd is None:
             cwd = getattr(self, "path", None)
 
-        if isinstance(cmd, Sequence):
+        if isinstance(cmd, collections.abc.Sequence):
             cmd = [self.bin_name, *cmd]
         else:
             cmd = [self.bin_name, cmd]
