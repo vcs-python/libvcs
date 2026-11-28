@@ -380,6 +380,9 @@ class Git:
             Separate repository (.git/ ) from working tree
         force : bool, optional
             force operation to run
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter model, spec string, mapping, or
+            sequence of filters; emits one ``--filter=<spec>`` per item.
         make_parents : bool, default: ``True``
             Creates checkout directory (`:attr:`self.path`) if it doesn't already exist.
 
@@ -514,6 +517,12 @@ class Git:
         **kwargs: t.Any,
     ) -> str:
         """Download from repo. Wraps `git fetch <https://git-scm.com/docs/git-fetch>`_.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter model, spec string, mapping, or
+            sequence of filters; emits one ``--filter=<spec>`` per item.
 
         Examples
         --------
@@ -930,6 +939,12 @@ class Git:
         **kwargs: t.Any,
     ) -> str:
         """Download from repo. Wraps `git pull <https://git-scm.com/docs/git-pull>`_.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Rejected with :exc:`ValueError` when nonempty because native
+            ``git pull`` omits ``--filter``; call :meth:`Git.fetch` first.
 
         Examples
         --------
@@ -2572,6 +2587,13 @@ class GitSubmoduleCmd:
         **kwargs: t.Any,
     ) -> str:
         """Git submodule update.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter applied to initialized submodules;
+            multiple items flatten into one ``combine:`` flag, and ``auto`` is
+            rejected with :exc:`ValueError`.
 
         Examples
         --------
