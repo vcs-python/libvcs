@@ -27,6 +27,24 @@ _Notes on the upcoming release will go here._
 Python 3.10 reached end-of-life in October 2026. libvcs now requires Python
 3.11 or newer.
 
+#### Sync aborts on dirty checkouts by default (#563)
+
+{meth}`~libvcs.sync.git.GitSync.update_repo`,
+{meth}`~libvcs.sync.hg.HgSync.update_repo`, and
+{meth}`~libvcs.sync.svn.SvnSync.update_repo` now default to
+`SyncPolicy(drift="follow", dirty="abort")` and record a `"dirty"` error instead
+of updating over uncommitted changes. Pass `SyncPolicy(dirty="preserve")` to
+retain recoverable changes or `SyncPolicy(dirty="discard")` to remove ordinary
+local modifications explicitly.
+
+```python
+# Before
+result = repo.update_repo()
+
+# After
+result = repo.update_repo(policy=SyncPolicy(dirty="preserve"))
+```
+
 #### Sync constructors take typed backend options (#562)
 
 Backend-specific sync constructor arguments move into frozen
@@ -54,6 +72,88 @@ repo = GitSync(
 ```
 
 ### What's new
+
+#### Subversion retains complete working copies for recovery (#563)
+
+Explicit preservation in {meth}`~libvcs.sync.svn.SvnSync.update_repo` uses
+native update or switch and retains a complete working copy, including
+schedules, binary properties, unknown files, and ignored files.
+Missing paths stay absent only when their complete native and physical scope
+is unchanged. Conflicts and failed inspection retain their recovery token.
+{meth}`~libvcs.sync.svn.SvnSync.recover_changes` creates independent copies
+offline; {meth}`~libvcs.sync.svn.SvnSync.list_recoveries` reports interrupted
+operations, and {meth}`~libvcs.sync.svn.SvnSync.release_changes` releases
+verified copies. Recovery and release work after the original checkout is
+deleted or replaced.
+
+SVN targets accept `rev`; the configured repository URL controls switching.
+Branch, tag, commit, and remote selectors are rejected. Preservation requires
+POSIX and SVN working-copy format 31. It rejects externals, nested repositories,
+and linked administrative storage. Callers must stop external editors and native
+writers.
+
+#### Mercurial remotes keep fetch and push separate (#563)
+
+`create_project(vcs="hg", remotes=...)` forwards configured Mercurial paths
+through the same factory used by configuration consumers.
+
+{class}`~libvcs.sync.hg.HgRemote` and `HgSync(remotes=...)` expose native
+`[paths]` aliases with separate fetch and push URLs. `SyncTarget(remote=...)`
+chooses where to pull without changing unrelated push destinations. Configured
+aliases update atomically during following syncs; keep, warn, and dirty-abort
+preflight leave native configuration unchanged. Comments and includes survive
+updates, and equivalent relative or environment-expanded paths do not rewrite
+the file. See {doc}`sync/hg`.
+
+#### Shared checkout targets and recovery outcomes (#563)
+
+{class}`~libvcs.sync.base.SyncTarget` selects one branch, tag, commit, or
+revision. {class}`~libvcs.sync.base.SyncPolicy` keeps configured-target drift
+separate from local-change handling and defaults to `dirty="abort"`.
+{class}`~libvcs.sync.base.SyncResult` reports update and preservation outcomes,
+conflicts, and retained recovery tokens independently.
+
+#### Mercurial retains shelves for independent recovery (#563)
+
+Explicit `SyncPolicy(dirty="preserve")` in
+{meth}`~libvcs.sync.hg.HgSync.update_repo` retains native shelves in private
+storage, including added, removed, modified, and unknown files. Missing files
+retain their unscheduled state; upstream changes to a missing path report a
+conflict. Native unshelve conflicts keep their recovery token and caller-owned
+backups. {meth}`~libvcs.sync.hg.HgSync.recover_changes` restores the original
+branch, bookmark, and native status in a separate checkout using retained local
+history, without remote access. {meth}`~libvcs.sync.hg.HgSync.list_recoveries`
+exposes interrupted saves and damaged records;
+{meth}`~libvcs.sync.hg.HgSync.release_changes` removes only verified owned
+shelf artifacts.
+
+#### Mercurial clone applies transport and revision selection (#563)
+
+{class}`~libvcs.sync.hg.HgSync` strips the `hg+` adapter prefix before invoking
+Mercurial and applies the constructor's `rev` when checking out a new clone.
+An explicit `update_repo(target=...)` overrides that revision. A new checkout
+starts at its configured target before keep or warn policy applies.
+
+#### Git retains dirty changes for independent recovery (#563)
+
+Explicit `SyncPolicy(dirty="preserve")` in
+{meth}`~libvcs.sync.git.GitSync.update_repo` retains staged, unstaged, and
+untracked changes in an owned stash and applies them with the index after a
+fast-forward update. Conflicts and failed updates retain a recovery token.
+{meth}`~libvcs.sync.git.GitSync.list_recoveries` finds interrupted saves;
+{meth}`~libvcs.sync.git.GitSync.recover_changes` creates a separate
+original-base checkout from local Git objects;
+{meth}`~libvcs.sync.git.GitSync.release_changes` removes owned material.
+Recovery requires those local objects and never fetches from the remote.
+Malformed recovery records remain visible as errors carrying their token.
+Ignored target collisions, divergent commits, active native operations,
+dirty submodule scopes, and nested repositories fail before capture.
+Clean recursive submodule updates reject ignored-file collisions in initialized
+children before any checkout advances. Target resolution refreshes every
+configured remote; clone and fetch honor command-scoped TLS configuration.
+
+New Git checkouts follow the configured target before keep or warn policy
+applies. Those policies continue to leave existing checkouts unchanged.
 
 #### Git command configuration precedes subcommands (#562)
 
