@@ -800,15 +800,18 @@ class GitSync(BaseSync):
         Parameters
         ----------
         name : str
-            defines the remote name.
-
+            Remote name.
         url : str
-            defines the remote URL
+            Remote URL.
+        push : bool, default: False
+            Configure ``remote.<name>.pushurl`` instead of the fetch URL.
+        overwrite : bool, default: False
+            Update the fetch URL when ``name`` already exists.
         """
         url = self.chomp_protocol(url)
         remote_cmd = self.cmd.remotes.get(remote_name=name, default=None)
 
-        if remote_cmd is not None and overwrite:
+        if remote_cmd is not None and (overwrite or push):
             remote_cmd.set_url(url=url, push=push, check_returncode=True)
         else:
             self.cmd.remotes.add(name=name, url=url, check_returncode=True)

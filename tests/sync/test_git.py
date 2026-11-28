@@ -1881,6 +1881,15 @@ def test_git_remotes_keep_fetch_and_push_destinations(
 
     assert repo.remote("origin") == GitRemote("origin", fetch_url, push_url)
 
+    alt_push_url = (tmp_path / "alt-push.git").as_uri()
+    assert repo.set_remote("origin", alt_push_url, push=True) == GitRemote(
+        "origin", fetch_url, alt_push_url
+    )
+
+    repo._remotes["mirror"] = GitRemote("mirror", fetch_url, push_url)
+    repo.set_remotes()
+    assert repo.remote("mirror") == GitRemote("mirror", fetch_url, push_url)
+
 
 def test_update_repo_rejects_option_like_rev(
     git_repo: GitSync,
