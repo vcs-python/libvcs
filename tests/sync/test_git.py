@@ -40,6 +40,19 @@ ProjectTestFactoryLazyKwargs = Callable[..., dict[str, str]]
 ProjectTestFactoryRemoteLazyExpected = Callable[..., dict[str, GitRemote]]
 
 
+def test_obtain_reports_clone_failure(tmp_path: pathlib.Path) -> None:
+    """A missing remote must fail at clone, before submodule or remote setup."""
+    missing_remote = tmp_path / "missing-remote"
+    repo = GitSync(url=str(missing_remote), path=tmp_path / "checkout")
+
+    with pytest.raises(exc.CommandError) as error:
+        repo.obtain()
+
+    assert "git clone " in error.value.cmd
+    assert str(missing_remote) in error.value.output
+    assert "does not exist" in error.value.output
+
+
 @pytest.mark.parametrize(
     # Postpone evaluation of options so fixture variables can interpolate
     ("constructor", "lazy_constructor_options"),
@@ -1847,6 +1860,35 @@ def test_remote_swallows_libvcs_exception(
     )
 
     assert git_repo.remote("origin") is None
+
+
+def test_git_remotes_keep_fetch_and_push_destinations(
+    tmp_path: pathlib.Path,
+    git_remote_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setting a separate push URL never changes where the repository fetches."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    fetch_url = git_remote_repo.as_uri()
+    push_url = (tmp_path / "push.git").as_uri()
+    repo = GitSync(
+        url=fetch_url,
+        path=tmp_path / "copy",
+        remotes={"origin": GitRemote("origin", fetch_url, push_url)},
+    )
+
+    repo.obtain()
+
+    assert repo.remote("origin") == GitRemote("origin", fetch_url, push_url)
+
+    alt_push_url = (tmp_path / "alt-push.git").as_uri()
+    assert repo.set_remote("origin", alt_push_url, push=True) == GitRemote(
+        "origin", fetch_url, alt_push_url
+    )
+
+    repo._remotes["mirror"] = GitRemote("mirror", fetch_url, push_url)
+    repo.set_remotes()
+    assert repo.remote("mirror") == GitRemote("mirror", fetch_url, push_url)
 
 
 def test_update_repo_rejects_option_like_rev(
