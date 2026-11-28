@@ -2,17 +2,45 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import logging
 import pathlib
 import typing as t
-from collections.abc import Sequence
 from urllib import parse as urlparse
 
 from libvcs._internal.run import _CMD, CmdLoggingAdapter, ProgressCallbackProtocol, run
 from libvcs._internal.types import StrPath
 
 logger = logging.getLogger(__name__)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class WorkingCopyPosition:
+    """Describe a checkout using the backend's local metadata.
+
+    Attributes
+    ----------
+    revision : str
+        Full commit identifier or Subversion base revision.
+    ref_name : str
+        Branch, bookmark, detached commit, or checkout URL.
+    ref_kind : str
+        Meaning of ``ref_name`` in the backend.
+    follows : bool
+        Whether the selected ref follows new revisions on update.
+    mixed : bool
+        Whether Subversion entries have different base revisions.
+    switched : bool
+        Whether a Subversion subtree follows a different repository URL.
+    """
+
+    revision: str
+    ref_name: str
+    ref_kind: t.Literal["branch", "bookmark", "tag", "commit", "url"]
+    follows: bool
+    mixed: bool = False
+    switched: bool = False
 
 
 @dataclasses.dataclass
@@ -160,7 +188,7 @@ class BaseSync:
         url: str,
         path: StrPath,
         progress_callback: ProgressCallbackProtocol | None = None,
-        **kwargs: t.Any,
+        rev: str | None = None,
     ) -> None:
         r"""Initialize a tool to manage a local VCS Checkout, Clone, Copy, or Work tree.
 
@@ -212,8 +240,7 @@ class BaseSync:
         else:
             self.path = pathlib.Path(path)
 
-        if "rev" in kwargs:
-            self.rev = kwargs["rev"]
+        self.rev = rev
 
         # Register more schemes with urlparse for various version control
         # systems
@@ -273,7 +300,7 @@ class BaseSync:
         if cwd is None:
             cwd = getattr(self, "path", None)
 
-        if isinstance(cmd, Sequence):
+        if isinstance(cmd, collections.abc.Sequence):
             cmd = [self.bin_name, *cmd]
         else:
             cmd = [self.bin_name, cmd]
@@ -287,6 +314,10 @@ class BaseSync:
             log_in_real_time=log_in_real_time or self.log_in_real_time or False,
             cwd=cwd,
         )
+
+    def get_position(self) -> WorkingCopyPosition:
+        """Read the backend's local checkout metadata without contacting a remote."""
+        raise NotImplementedError
 
     def ensure_dir(self, *args: t.Any, **kwargs: t.Any) -> bool:
         """Assure destination path exists. If not, create directories."""

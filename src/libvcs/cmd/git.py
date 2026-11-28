@@ -238,7 +238,7 @@ class Git:
         no_pager : bool
             ``-P / --no-pager``
         config :
-            ``--config=<name>=<value>``
+            ``-c <name>=<value>`` for this command and its child processes.
         config_env :
             ``--config-env=<name>=<envvar>``
         timeout : float, optional
@@ -255,7 +255,7 @@ class Git:
         >>> git.run(['help'])
         "usage: git [...--version] [...--help] [-C <path>]..."
         """
-        cli_args: list[StrOrBytesPath] = ["git", *_normalize_command_args(args)]
+        cli_args: list[StrOrBytesPath] = ["git"]
 
         if "cwd" not in kwargs:
             kwargs["cwd"] = self.path if cwd is None else cwd
@@ -293,7 +293,7 @@ class Git:
                 return v
 
             for k, v in config.items():
-                cli_args.extend(["--config", f"{k}={stringify(v)}"])
+                cli_args.extend(["-c", f"{k}={stringify(v)}"])
         if config_env is not None:
             cli_args.append(f"--config-env={config_env}")
         if git_dir is not None:
@@ -320,6 +320,8 @@ class Git:
             cli_args.append("--icase-pathspecs")
         if no_optional_locks is True:
             cli_args.append("--no-optional-locks")
+
+        cli_args.extend(_normalize_command_args(args))
 
         if self.progress_callback is not None:
             kwargs["callback"] = self.progress_callback
@@ -2580,6 +2582,7 @@ class GitSubmoduleCmd:
         rebase: bool | None = None,
         merge: bool | None = None,
         recursive: bool | None = None,
+        depth: int | None = None,
         _filter: GitFilterInput | None = None,
         # Pass-through to run()
         log_in_real_time: bool = False,
@@ -2627,6 +2630,11 @@ class GitSubmoduleCmd:
         if force is True:
             local_flags.append("--force")
 
+        if recursive is True:
+            local_flags.append("--recursive")
+        if depth is not None:
+            local_flags.extend(["--depth", str(depth)])
+
         if checkout is True:
             local_flags.append("--checkout")
         elif rebase is True:
@@ -2642,6 +2650,7 @@ class GitSubmoduleCmd:
             local_flags=[*local_flags, "--", *required_flags],
             check_returncode=check_returncode,
             log_in_real_time=log_in_real_time,
+            **kwargs,
         )
 
 
@@ -7364,14 +7373,14 @@ class GitNoteCmd:
 
         Examples
         --------
-        Use config to override editor (avoids interactive editor):
+        Set ``GIT_EDITOR`` for a noninteractive command:
 
         >>> result = GitNoteCmd(
         ...     path=example_git_repo.path,
         ...     object_sha='HEAD',
-        ... ).edit(allow_empty=True, config={'core.editor': 'true'})
-        >>> 'error' in result.lower() or result == ''
-        True
+        ... ).edit(allow_empty=True, env=dict(os.environ, GIT_EDITOR='true'))
+        >>> result
+        ''
         """
         local_flags: list[str] = []
 
