@@ -24,6 +24,25 @@ _Notes on the upcoming release will be added here_
 
 <!-- Maintainers, insert migration notes for the next release here -->
 
+### Git partial-clone filters have typed models
+
+String `_filter` arguments remain valid. Callers that build filters from
+configuration can replace unchecked strings with models or kind-tagged
+mappings from `libvcs.cmd.git_filter`:
+
+```python
+>>> from libvcs.cmd.git_filter import BlobLimit
+>>> BlobLimit("4m")
+BlobLimit(limit='4m')
+```
+
+`GitSync(git_filter=...)` validates the value during construction, applies it
+to the initial clone and new submodules, and leaves existing checkout filters
+unchanged during updates. `Auto` requires Git 2.54 or newer. If the cloned
+repository contains gitlinks, `GitSync` retains the parent clone and raises
+before submodule initialization because Git's submodule command rejects
+`auto`. Use an explicit filter for repositories with submodules.
+
 ### pytest fixtures: `gitconfig` / `hgconfig` renamed to `vcs_gitconfig` / `vcs_hgconfig` (#528)
 
 - pytest: `gitconfig` renamed to `vcs_gitconfig`

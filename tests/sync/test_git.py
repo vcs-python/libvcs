@@ -18,6 +18,7 @@ import pytest
 from libvcs import exc
 from libvcs._internal.run import run
 from libvcs._internal.shortcuts import create_project
+from libvcs.cmd.git_filter import Auto, BlobNone
 from libvcs.sync.base import SyncResult
 from libvcs.sync.git import (
     GitRemote,
@@ -51,6 +52,207 @@ def test_obtain_reports_clone_failure(tmp_path: pathlib.Path) -> None:
     assert "git clone " in error.value.cmd
     assert str(missing_remote) in error.value.output
     assert "does not exist" in error.value.output
+
+
+def test_git_sync_rejects_invalid_filter_before_destination(
+    tmp_path: pathlib.Path,
+) -> None:
+    """GitSync validates filters without touching the destination."""
+    destination = tmp_path / "checkout"
+
+    with pytest.raises(ValueError, match="limit"):
+        GitSync(
+            url="file:///unused",
+            path=destination,
+            git_filter={"kind": "blob:limit", "limit": False},
+        )
+
+    assert not destination.exists()
+
+
+def test_git_sync_accepts_auto_for_existing_repo_without_submodules(
+    git_repo: GitSync,
+) -> None:
+    """Auto is valid when an existing checkout has no submodule workload."""
+    repo = GitSync(url=git_repo.url, path=git_repo.path, git_filter=Auto())
+
+    assert repo.git_filter == Auto()
+    assert repo.cmd.submodules.ls() == []
+
+
+def test_git_sync_auto_clone_skips_filter_when_no_submodules(
+    tmp_path: pathlib.Path,
+    mocker: MockerFixture,
+) -> None:
+    """Auto reaches clone and is omitted from an empty submodule update."""
+    repo = GitSync(
+        url="https://example.com/repo.git",
+        path=tmp_path / "checkout",
+        git_filter=Auto(),
+    )
+    clone = mocker.patch.object(repo.cmd, "clone", return_value="")
+    ls_files = mocker.patch.object(
+        repo.cmd,
+        "run",
+        return_value="100644 deadbeef 0\t.gitmodules\0",
+    )
+    mocker.patch.object(repo.cmd.submodule, "init", return_value="")
+    update = mocker.patch.object(repo.cmd.submodule, "update", return_value="")
+    mocker.patch.object(repo, "set_remotes")
+
+    repo.obtain()
+
+    assert clone.call_args.kwargs["_filter"] == Auto()
+    ls_files.assert_called_once_with(
+        ["ls-files", "--stage", "-z"], check_returncode=True
+    )
+    assert update.call_args.kwargs["_filter"] is None
+
+
+def test_git_sync_auto_clone_rejects_present_submodules(
+    tmp_path: pathlib.Path,
+    mocker: MockerFixture,
+) -> None:
+    """Auto reports the unsupported submodule workload after cloning."""
+    repo = GitSync(
+        url="https://example.com/repo.git",
+        path=tmp_path / "checkout",
+        git_filter=Auto(),
+    )
+    clone = mocker.patch.object(repo.cmd, "clone", return_value="")
+    mocker.patch.object(
+        repo.cmd,
+        "run",
+        return_value="160000 deadbeef 0\tdeps/sub\0",
+    )
+    init = mocker.patch.object(repo.cmd.submodule, "init", return_value="")
+    update = mocker.patch.object(repo.cmd.submodule, "update", return_value="")
+
+    with pytest.raises(ValueError, match=r"auto.*submodule"):
+        repo.obtain()
+
+    clone.assert_called_once()
+    init.assert_not_called()
+    update.assert_not_called()
+
+
+def test_git_sync_obtain_partial_clone(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_commit_envvars: GitCommitEnvVars,
+) -> None:
+    """GitSync obtains history while leaving old blobs promised by the remote."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    remote = tmp_path / "remote"
+    run(["git", "init", str(remote)], env=git_commit_envvars)
+    run(["git", "config", "uploadpack.allowFilter", "true"], cwd=remote)
+    run(["git", "config", "uploadpack.allowAnySHA1InWant", "true"], cwd=remote)
+    tracked = remote / "tracked.txt"
+    for version in range(3):
+        tracked.write_text(f"version {version}\n", encoding="utf-8")
+        run(["git", "add", "tracked.txt"], cwd=remote, env=git_commit_envvars)
+        run(
+            ["git", "commit", "-m", f"version {version}"],
+            cwd=remote,
+            env=git_commit_envvars,
+        )
+
+    destination = tmp_path / "checkout"
+    repo = GitSync(
+        url=remote.as_uri(),
+        path=destination,
+        git_filter=BlobNone(),
+    )
+    repo.obtain()
+
+    assert (
+        repo.cmd.run(["config", "--get", "remote.origin.partialclonefilter"], trim=True)
+        == "blob:none"
+    )
+    assert repo.cmd.run(["rev-list", "--count", "HEAD"], trim=True) == "3"
+    missing = repo.cmd.run(["rev-list", "--objects", "--missing=print", "--all"])
+    assert any(line.startswith("?") for line in missing.splitlines())
+    assert (destination / "tracked.txt").read_text(encoding="utf-8") == "version 2\n"
+    assert repo.cmd.run(["ls-remote", "origin"]).strip()
+
+
+def test_git_sync_obtain_forwards_filter_to_submodule(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_commit_envvars: GitCommitEnvVars,
+) -> None:
+    """GitSync creates submodules as partial clones with the configured filter."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+    submodule_remote = tmp_path / "submodule-remote"
+    run(["git", "init", str(submodule_remote)], env=git_commit_envvars)
+    run(["git", "config", "uploadpack.allowFilter", "true"], cwd=submodule_remote)
+    run(
+        ["git", "config", "uploadpack.allowAnySHA1InWant", "true"],
+        cwd=submodule_remote,
+    )
+    submodule_file = submodule_remote / "data.txt"
+    for version in range(3):
+        submodule_file.write_text(f"submodule data {version}\n", encoding="utf-8")
+        run(["git", "add", "data.txt"], cwd=submodule_remote, env=git_commit_envvars)
+        run(
+            ["git", "commit", "-m", f"submodule data {version}"],
+            cwd=submodule_remote,
+            env=git_commit_envvars,
+        )
+
+    parent_remote = tmp_path / "parent-remote"
+    run(["git", "init", str(parent_remote)], env=git_commit_envvars)
+    run(["git", "config", "uploadpack.allowFilter", "true"], cwd=parent_remote)
+    run(
+        ["git", "config", "uploadpack.allowAnySHA1InWant", "true"],
+        cwd=parent_remote,
+    )
+    run(
+        [
+            "git",
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            submodule_remote.as_uri(),
+            "deps/sub",
+        ],
+        cwd=parent_remote,
+        env=git_commit_envvars,
+    )
+    run(
+        ["git", "commit", "-m", "add submodule"],
+        cwd=parent_remote,
+        env=git_commit_envvars,
+    )
+
+    destination = tmp_path / "checkout"
+    GitSync(
+        url=parent_remote.as_uri(),
+        path=destination,
+        git_filter=[BlobNone(), {"kind": "tree", "depth": 2}],
+    ).obtain()
+
+    assert (destination / "deps" / "sub" / "data.txt").read_text(
+        encoding="utf-8"
+    ) == "submodule data 2\n"
+    submodule_git_dir = destination / ".git" / "modules" / "deps" / "sub"
+    assert (
+        run(
+            ["git", "config", "--get", "remote.origin.partialclonefilter"],
+            cwd=submodule_git_dir,
+        ).strip()
+        == "combine:blob:none+tree:2"
+    )
+    missing = run(
+        ["git", "rev-list", "--objects", "--missing=print", "--all"],
+        cwd=destination / "deps" / "sub",
+    )
+    assert any(line.startswith("?") for line in missing.splitlines())
 
 
 @pytest.mark.parametrize(

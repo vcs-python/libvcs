@@ -19,8 +19,39 @@ from libvcs._internal.run import (
     run,
 )
 from libvcs._internal.types import StrOrBytesPath, StrPath
+from libvcs.cmd.git_filter import (
+    Auto,
+    Combine,
+    GitFilter,
+    GitFilterInput,
+    coerce_filter,
+    filter_specs,
+)
 
 _CMD = StrOrBytesPath | Sequence[StrOrBytesPath]
+
+
+def _filter_flags(
+    value: GitFilterInput | None,
+    *,
+    allow_auto: bool,
+    combine_multiple: bool = False,
+) -> list[str]:
+    specs = filter_specs(value)
+    if not allow_auto and any(spec == Auto().to_spec() for spec in specs):
+        msg = "auto filter is not supported by this Git command"
+        raise ValueError(msg)
+    if combine_multiple and len(specs) > 1:
+        pending = [coerce_filter(spec) for spec in reversed(specs)]
+        filters: list[GitFilter] = []
+        while pending:
+            child = pending.pop()
+            if isinstance(child, Combine):
+                pending.extend(reversed(child.filters))
+            else:
+                filters.append(child)
+        specs = (Combine(tuple(filters)).to_spec(),)
+    return [f"--filter={spec}" for spec in specs]
 
 
 class Git:
@@ -328,6 +359,7 @@ class Git:
         no_remote_submodules: bool | None = None,
         verbose: bool | None = None,
         quiet: bool | None = None,
+        _filter: GitFilterInput | None = None,
         # Pass-through to run
         config: dict[str, t.Any] | None = None,
         log_in_real_time: bool = False,
@@ -348,6 +380,9 @@ class Git:
             Separate repository (.git/ ) from working tree
         force : bool, optional
             force operation to run
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter model, spec string, mapping, or
+            sequence of filters; emits one ``--filter=<spec>`` per item.
         make_parents : bool, default: ``True``
             Creates checkout directory (`:attr:`self.path`) if it doesn't already exist.
 
@@ -367,8 +402,7 @@ class Git:
             local_flags.append(f"--template={template}")
         if separate_git_dir is not None:
             local_flags.append(f"--separate-git-dir={separate_git_dir!s}")
-        if (_filter := kwargs.pop("_filter", None)) is not None:
-            local_flags.append(f"--filter={_filter}")
+        local_flags.extend(_filter_flags(_filter, allow_auto=True))
         if depth is not None:
             local_flags.extend(["--depth", str(depth)])
         if branch is not None:
@@ -477,11 +511,18 @@ class Git:
         show_forced_updates: bool | None = None,
         no_show_forced_updates: bool | None = None,
         negotiate_only: bool | None = None,
+        _filter: GitFilterInput | None = None,
         # libvcs special behavior
         check_returncode: bool | None = None,
         **kwargs: t.Any,
     ) -> str:
         """Download from repo. Wraps `git fetch <https://git-scm.com/docs/git-fetch>`_.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter model, spec string, mapping, or
+            sequence of filters; emits one ``--filter=<spec>`` per item.
 
         Examples
         --------
@@ -503,8 +544,7 @@ class Git:
 
         if submodule_prefix is not None:
             local_flags.append(f"--submodule-prefix={submodule_prefix!r}")
-        if (_filter := kwargs.pop("_filter", None)) is not None:
-            local_flags.append(f"--filter={_filter}")
+        local_flags.extend(_filter_flags(_filter, allow_auto=True))
         if depth is not None:
             local_flags.extend(["--depth", depth])
         if deepen is not None:
@@ -891,6 +931,7 @@ class Git:
         show_forced_updates: bool | None = None,
         no_show_forced_updates: bool | None = None,
         negotiate_only: bool | None = None,
+        _filter: GitFilterInput | None = None,
         # Pass-through to run
         log_in_real_time: bool = False,
         check_returncode: bool | None = None,
@@ -898,6 +939,12 @@ class Git:
         **kwargs: t.Any,
     ) -> str:
         """Download from repo. Wraps `git pull <https://git-scm.com/docs/git-pull>`_.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Rejected with :exc:`ValueError` when nonempty because native
+            ``git pull`` omits ``--filter``; call :meth:`Git.fetch` first.
 
         Examples
         --------
@@ -999,8 +1046,9 @@ class Git:
         #
         if submodule_prefix is not None:
             local_flags.append(f"--submodule-prefix={submodule_prefix!r}")
-        if (_filter := kwargs.pop("_filter", None)) is not None:
-            local_flags.append(f"--filter={_filter}")
+        if filter_specs(_filter):
+            msg = "git pull does not accept filters; call Git.fetch with _filter first"
+            raise ValueError(msg)
         if depth is not None:
             local_flags.extend(["--depth", depth])
         if deepen is not None:
@@ -2532,12 +2580,20 @@ class GitSubmoduleCmd:
         rebase: bool | None = None,
         merge: bool | None = None,
         recursive: bool | None = None,
+        _filter: GitFilterInput | None = None,
         # Pass-through to run()
         log_in_real_time: bool = False,
         check_returncode: bool | None = None,
         **kwargs: t.Any,
     ) -> str:
         """Git submodule update.
+
+        Parameters
+        ----------
+        _filter : GitFilterInput | None, optional
+            Partial-clone object filter applied to initialized submodules;
+            multiple items flatten into one ``combine:`` flag, and ``auto`` is
+            rejected with :exc:`ValueError`.
 
         Examples
         --------
@@ -2577,8 +2633,9 @@ class GitSubmoduleCmd:
             local_flags.append("--rebase")
         elif merge is True:
             local_flags.append("--merge")
-        if (_filter := kwargs.pop("_filter", None)) is not None:
-            local_flags.append(f"--filter={_filter}")
+        local_flags.extend(
+            _filter_flags(_filter, allow_auto=False, combine_multiple=True)
+        )
 
         return self.run(
             "update",
