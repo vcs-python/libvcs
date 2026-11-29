@@ -44,7 +44,7 @@ import dataclasses
 import subprocess
 import sys
 import typing as t
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from libvcs._internal.types import StrOrBytesPath
 
@@ -62,7 +62,7 @@ if sys.platform == "win32":
     _ENV: t.TypeAlias = Mapping[str, str]
 else:
     _ENV: t.TypeAlias = Mapping[bytes, StrOrBytesPath] | Mapping[str, StrOrBytesPath]
-_FILE: t.TypeAlias = int | t.IO[t.Any] | None
+_FILE: t.TypeAlias = int | t.IO[str] | t.IO[bytes] | None
 #: Command
 _CMD: t.TypeAlias = StrOrBytesPath | Sequence[StrOrBytesPath]
 
@@ -97,7 +97,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     stderr : _FILE
         Child's standard error, taking the same values as ``stdin``, plus
         :data:`subprocess.STDOUT` to fold it into ``stdout``.
-    preexec_fn : t.Callable[[], t.Any] | None
+    preexec_fn : t.Callable[[], object] | None
         POSIX-only callable run in the child between fork and exec, or
         ``None`` to run nothing.
     close_fds : bool
@@ -124,7 +124,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     start_new_session : bool
         POSIX-only: run :func:`os.setsid` in the child, detaching it from the
         parent's process group and controlling terminal.
-    pass_fds : t.Any
+    pass_fds : Collection[int]
         POSIX-only file descriptors to keep open in the child regardless of
         ``close_fds``. The empty ``()`` passes none.
     umask : int
@@ -179,7 +179,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     stdin: _FILE = None
     stdout: _FILE = None
     stderr: _FILE = None
-    preexec_fn: t.Callable[[], t.Any] | None = None
+    preexec_fn: t.Callable[[], object] | None = None
     close_fds: bool = True
     shell: bool = False
     cwd: StrOrBytesPath | None = None
@@ -192,7 +192,7 @@ class SubprocessCommand(SkipDefaultFieldsReprMixin):
     # POSIX-only
     restore_signals: bool = True
     start_new_session: bool = False
-    pass_fds: t.Any = ()
+    pass_fds: Collection[int] = ()
     umask: int = -1
     pipesize: int = -1
     user: str | None = None

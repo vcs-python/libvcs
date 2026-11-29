@@ -9,7 +9,7 @@ import re
 import shlex
 import string
 import typing as t
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from libvcs._internal.query_list import QueryList
 from libvcs._internal.run import (
@@ -29,6 +29,7 @@ from libvcs.cmd.git_filter import (
 )
 
 _CMD = StrOrBytesPath | Sequence[StrOrBytesPath]
+GitConfigValue: t.TypeAlias = bool | int | float | StrPath
 
 
 def _filter_flags(
@@ -52,6 +53,18 @@ def _filter_flags(
                 filters.append(child)
         specs = (Combine(tuple(filters)).to_spec(),)
     return [f"--filter={spec}" for spec in specs]
+
+
+class GitSubmoduleData(t.TypedDict):
+    """Structured submodule data returned by _ls()."""
+
+    name: str
+    path: str
+    sha: str
+    url: str | None
+    branch: str | None
+    status_prefix: str
+    description: str
 
 
 class Git:
@@ -177,7 +190,7 @@ class Git:
         noglob_pathspecs: bool | None = None,
         icase_pathspecs: bool | None = None,
         no_optional_locks: bool | None = None,
-        config: dict[str, t.Any] | None = None,
+        config: Mapping[str, GitConfigValue] | None = None,
         config_env: str | None = None,
         # Pass-through to run()
         log_in_real_time: bool = False,
@@ -283,9 +296,9 @@ class Git:
             for c in C:
                 cli_args.extend(["-C", os.fspath(c)])
         if config is not None:
-            assert isinstance(config, dict)
+            assert isinstance(config, Mapping)
 
-            def stringify(v: t.Any) -> str:
+            def stringify(v: GitConfigValue) -> str:
                 if isinstance(v, bool):
                     return "true" if v else "false"
                 if not isinstance(v, str):
@@ -363,7 +376,7 @@ class Git:
         quiet: bool | None = None,
         _filter: GitFilterInput | None = None,
         # Pass-through to run
-        config: dict[str, t.Any] | None = None,
+        config: Mapping[str, GitConfigValue] | None = None,
         log_in_real_time: bool = False,
         # Special behavior
         check_returncode: bool | None = None,
@@ -469,7 +482,7 @@ class Git:
     def fetch(
         self,
         *,
-        reftag: t.Any | None = None,
+        reftag: str | None = None,
         deepen: str | None = None,
         depth: str | None = None,
         upload_pack: str | None = None,
@@ -515,7 +528,7 @@ class Git:
         negotiate_only: bool | None = None,
         _filter: GitFilterInput | None = None,
         # libvcs special behavior
-        config: dict[str, t.Any] | None = None,
+        config: Mapping[str, GitConfigValue] | None = None,
         check_returncode: bool | None = None,
         **kwargs: t.Any,
     ) -> str:
@@ -849,7 +862,7 @@ class Git:
     def pull(
         self,
         *,
-        reftag: t.Any | None = None,
+        reftag: str | None = None,
         repository: str | None = None,
         deepen: str | None = None,
         depth: str | None = None,
@@ -3491,7 +3504,7 @@ class GitSubmoduleManager:
         # Pass-through to run()
         log_in_real_time: bool = False,
         check_returncode: bool | None = None,
-    ) -> list[dict[str, t.Any]]:
+    ) -> list[GitSubmoduleData]:
         """Parse submodule status output into structured data.
 
         Parameters
@@ -3503,7 +3516,7 @@ class GitSubmoduleManager:
 
         Returns
         -------
-        list[dict[str, Any]]
+        list[GitSubmoduleData]
             List of parsed submodule data.
 
         Examples
@@ -3526,7 +3539,7 @@ class GitSubmoduleManager:
             log_in_real_time=log_in_real_time,
         )
 
-        submodules: list[dict[str, t.Any]] = []
+        submodules: list[GitSubmoduleData] = []
 
         for line in result.strip().split("\n"):
             if not line:
