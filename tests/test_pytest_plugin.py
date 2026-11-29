@@ -595,3 +595,24 @@ def test_repo_fixture_result_delegation(
     assert git_repo.repo._custom_marker == "delegated"  # type: ignore[attr-defined]
     del git_repo._custom_marker
     assert not hasattr(git_repo.repo, "_custom_marker")
+
+
+@pytest.mark.skipif(
+    not shutil.which("git"),
+    reason="git is not available",
+)
+@pytest.mark.asyncio
+async def test_async_repo_fixture_uses_shared_master_cache(
+    async_git_repo: t.Any,
+    remote_repos_path: pathlib.Path,
+) -> None:
+    """Verify async_git_repo returns RepoFixtureResult and shares git_repo_master."""
+    from libvcs.pytest_plugin import RepoFixtureResult
+    from libvcs.sync._async.git import AsyncGitSync
+
+    assert isinstance(async_git_repo, RepoFixtureResult)
+    assert isinstance(async_git_repo.repo, AsyncGitSync)
+    assert async_git_repo.master_copy_path == remote_repos_path / "git_repo_master"
+    assert not (async_git_repo.path / ".libvcs_master_initialized").exists()
+    revision = await async_git_repo.get_revision()
+    assert len(revision.strip()) == 40
