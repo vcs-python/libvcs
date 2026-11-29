@@ -92,6 +92,7 @@ watch-ruff:
 [group: 'lint']
 ty:
     uv run ty check
+    uv run ruff check --select ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206 src/libvcs/_vendor/*.py
 
 # Watch maintained Python files for typing changes
 [group: 'lint']

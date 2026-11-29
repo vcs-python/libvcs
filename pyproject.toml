@@ -147,9 +147,6 @@ sphinx-ux-badges = false
 [tool.ty.environment]
 python-version = "3.11"
 
-[tool.ty.src]
-exclude = ["src/libvcs/_vendor"]
-
 [tool.ty.terminal]
 error-on-warning = true
 
