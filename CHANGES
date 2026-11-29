@@ -20,6 +20,34 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Breaking changes
+
+#### `Git.version` returns a parsed `Version` (#491)
+
+{meth}`~libvcs.cmd.git.Git.version` now returns a parsed `Version` object
+instead of raw `git version` text, and its `build_options` flag moves to
+{meth}`~libvcs.cmd.git.Git.build_options`.
+{meth}`~libvcs.sync.git.GitSync.get_git_version` continues to return a version
+string.
+
+```python
+# Before
+raw = git.version()
+raw_build = git.version(build_options=True)
+
+# After
+version = git.version()
+info = git.build_options()
+```
+
+### What's new
+
+#### Structured Git build options (#491)
+
+{meth}`~libvcs.cmd.git.Git.build_options` parses `git version --build-options`
+into {class}`~libvcs.cmd.git.GitVersionInfo` with semantic version components,
+CPU architecture, commit, type sizes, and shell path.
+
 ### Development
 
 #### CI: CodSpeed performance benchmarks (#525)
