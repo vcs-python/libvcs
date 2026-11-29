@@ -142,7 +142,8 @@ def checkout(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> Checkout
     remote_template = pathlib.Path(template.url.removeprefix("file://"))
     remote = tmp_path / "remote"
     shutil.copytree(remote_template, remote)
-    repo = type(template)(url=remote.as_uri(), path=tmp_path / "source")
+    repo_cls = type(template.repo) if hasattr(template, "repo") else type(template)
+    repo = repo_cls(url=remote.as_uri(), path=tmp_path / "source")
     repo.obtain()
     for name in ("local.txt", "advance.txt"):
         (repo.path / name).write_text("base\n")
