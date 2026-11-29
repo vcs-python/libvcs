@@ -48,6 +48,15 @@ info = git.build_options()
 into {class}`~libvcs.cmd.git.GitVersionInfo` with semantic version components,
 CPU architecture, commit, type sizes, and shell path.
 
+### pytest plugin
+
+#### pytest_plugin: Add XDG persistent cache for fixtures (#502)
+
+- Add XDG-based persistent cache at `~/.cache/libvcs/pytest/`
+- Add {class}`~libvcs.pytest_plugin.RepoFixtureResult` with cache hit/miss tracking
+- Add atomic initialization for pytest-xdist compatibility
+- Significantly faster test runs when cache is warm
+
 ### Internal
 
 #### _internal: Add file locking module (#501)

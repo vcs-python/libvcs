@@ -573,3 +573,25 @@ def test_create_git_remote_repo_integration(tmp_path: pathlib.Path) -> None:
         # Just verify it's a valid repo
         status = git.run(["status", "--porcelain"])
         assert isinstance(status, str)
+
+
+@pytest.mark.skipif(
+    not shutil.which("git"),
+    reason="git is not available",
+)
+def test_repo_fixture_result_delegation(
+    git_repo: t.Any,
+) -> None:
+    """Verify RepoFixtureResult attribute delegation."""
+    from libvcs.pytest_plugin import RepoFixtureResult
+    from libvcs.sync.git import GitSync as RuntimeGitSync
+
+    assert isinstance(git_repo, RepoFixtureResult)
+    assert isinstance(git_repo.repo, RuntimeGitSync)
+    assert isinstance(git_repo.from_cache, bool)
+    assert git_repo.path.exists()
+
+    git_repo._custom_marker = "delegated"
+    assert git_repo.repo._custom_marker == "delegated"  # type: ignore[attr-defined]
+    del git_repo._custom_marker
+    assert not hasattr(git_repo.repo, "_custom_marker")

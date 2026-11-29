@@ -163,6 +163,8 @@ branch = true
 parallel = true
 omit = [
   "docs/conf.py",
+  "tests/benchmarks/*",
+  "tests/test_fixture_performance.py",
 ]
 
 [tool.coverage.report]
@@ -262,6 +264,7 @@ convention = "numpy"
 markers = [
   "slow: native recovery matrices with multiple independent repositories",
   "benchmark: codspeed performance benchmark, deselected by default (run via `pytest tests/benchmarks --codspeed`)",
+  "performance: marks tests as performance tests (deselect with '-m \"not performance\"')",
 ]
 addopts = [
   "--tb=short",
