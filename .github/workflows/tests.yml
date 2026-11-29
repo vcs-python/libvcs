@@ -47,8 +47,10 @@ jobs:
       - name: Format with ruff
         run: uv run ruff format . --check
 
-      - name: Lint with mypy
-        run: uv run mypy .
+      - name: Check types with ty
+        run: |
+          uv run ty check --python-version "${{ matrix.python-version }}"
+          uv run ruff check --select ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206 src/libvcs/_vendor/*.py
 
       - name: Print python versions
         run: |

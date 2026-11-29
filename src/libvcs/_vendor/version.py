@@ -23,17 +23,10 @@ __all__ = ["VERSION_PATTERN", "InvalidVersion", "Version", "parse"]
 
 InfiniteTypes = t.Union[InfinityType, NegativeInfinityType]
 PrePostDevType = t.Union[InfiniteTypes, tuple[str, int]]
-SubLocalType = t.Union[InfiniteTypes, int, str]
+SubLocalType = t.Union[int, str]
 LocalType = t.Union[
     NegativeInfinityType,
-    tuple[
-        t.Union[
-            SubLocalType,
-            tuple[SubLocalType, str],
-            tuple[NegativeInfinityType, SubLocalType],
-        ],
-        ...,
-    ],
+    tuple[t.Union[tuple[int, str], tuple[NegativeInfinityType, str]], ...],
 ]
 CmpKey = tuple[
     int,
@@ -515,7 +508,7 @@ def _parse_letter_version(
 _local_version_separators = re.compile(r"[\._-]")
 
 
-def _parse_local_version(local: str) -> LocalType | None:
+def _parse_local_version(local: str | None) -> tuple[SubLocalType, ...] | None:
     """Take a string like abc.1.twelve and turns it into ("abc", 1, "twelve")."""
     if local is not None:
         return tuple(
@@ -531,7 +524,7 @@ def _cmpkey(
     pre: tuple[str, int] | None,
     post: tuple[str, int] | None,
     dev: tuple[str, int] | None,
-    local: tuple[SubLocalType] | None,
+    local: tuple[SubLocalType, ...] | None,
 ) -> CmpKey:
     # When we compare a release version, we want to compare it with all of the
     # trailing zeros removed. So we'll use a reverse the list, drop all the now

@@ -10,7 +10,7 @@ The project uses the following tools and technologies:
 - **ruff** - Fast Python linter and formatter
 - **py.test** - Testing framework
   - **pytest-watcher** - Continuous test runner
-- **mypy** - Static type checking
+- **ty** - Static type checking
 - **doctest** - Testing code examples in documentation
 
 ### Development Workflow
@@ -43,7 +43,7 @@ The project uses the following tools and technologies:
 4. **Run Linting and Type Checking**
    ```
    uv run ruff check . --fix --show-fixes
-   uv run mypy
+   uv run ty check
    ```
 
 5. **Verify Tests Again**

@@ -371,7 +371,7 @@ def _parse_filter(spec: str, *, depth: int) -> GitFilter:
         if raw_type not in _OBJECT_TYPES:
             msg = "type must be blob, tree, commit, or tag"
             raise ValueError(msg)
-        return ObjectType(t.cast(t.Literal["blob", "tree", "commit", "tag"], raw_type))
+        return ObjectType(raw_type)
     if spec.startswith("sparse:oid="):
         return SparseOid(spec.removeprefix("sparse:oid="))
     if spec == "auto":

@@ -164,22 +164,22 @@ $ just ruff-format
 
 ````
 
-### mypy
+### ty
 
-[mypy] is used for static type checking.
+[ty] is used for static type checking.
 
 ````{tab} Command
 
 uv:
 
 ```console
-$ uv run mypy .
+$ uv run ty check
 ```
 
 If you setup manually:
 
 ```console
-$ mypy .
+$ ty check
 ```
 
 ````
@@ -187,7 +187,7 @@ $ mypy .
 ````{tab} just
 
 ```console
-$ just mypy
+$ just ty
 ```
 
 ````
@@ -195,7 +195,7 @@ $ just mypy
 ````{tab} Watch
 
 ```console
-$ just watch-mypy
+$ just watch-ty
 ```
 
 requires [`entr(1)`].
@@ -211,4 +211,4 @@ See {ref}`releasing` for the version policy and release checklist.
 [`entr(1)`]: http://eradman.com/entrproject/
 [ruff format]: https://docs.astral.sh/ruff/formatter/
 [ruff]: https://ruff.rs
-[mypy]: http://mypy-lang.org/
+[ty]: https://docs.astral.sh/ty/

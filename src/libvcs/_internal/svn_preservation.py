@@ -11,7 +11,7 @@ import stat
 import subprocess
 import tempfile
 import xml.etree.ElementTree as et
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from libvcs import exc
 from libvcs._internal import preservation
@@ -92,7 +92,7 @@ class WorkingCopy:
                 raise ValueError(msg)
 
     @contextlib.contextmanager
-    def reservation(self) -> Iterator[None]:
+    def reservation(self) -> Generator[None, None, None]:
         """Reserve a validated format-31 database without waiting for native writers."""
         if os.name != "posix":
             msg = "SVN preservation requires POSIX"

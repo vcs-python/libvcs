@@ -243,7 +243,7 @@ class HgSync(BaseSync):
                 msg = "libvcs paths block must remain last in Mercurial config"
                 raise ValueError(msg)
             parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
-            parser.optionxform = lambda optionstr: optionstr  # type: ignore[method-assign]
+            parser.optionxform = lambda optionstr: optionstr
             parser.read_string(block.removesuffix(end).decode("utf-8"))
             managed = dict(parser["paths"])
         else:

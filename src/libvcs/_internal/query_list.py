@@ -274,22 +274,40 @@ def lookup_nin(
     return False
 
 
+def _search_regex(
+    data: str | bytes | re.Pattern[str] | list[str] | Mapping[str, str],
+    rhs: str | bytes | list[str] | Mapping[str, str] | re.Pattern[str],
+    flags: int,
+) -> bool:
+    if isinstance(rhs, str) and isinstance(data, str):
+        return bool(re.search(rhs, data, flags))
+    if isinstance(rhs, bytes) and isinstance(data, bytes):
+        return bool(re.search(rhs, data, flags))
+    if isinstance(rhs, (str, bytes)) and isinstance(data, (str, bytes, re.Pattern)):
+        # Compile first so invalid patterns retain their native regex error.
+        re.compile(rhs, flags)
+        if isinstance(data, re.Pattern):
+            msg = "expected string or bytes-like object, got 're.Pattern'"
+        elif isinstance(rhs, bytes):
+            msg = "cannot use a bytes pattern on a string-like object"
+        else:
+            msg = "cannot use a string pattern on a bytes-like object"
+        raise TypeError(msg)
+    return False
+
+
 def lookup_regex(
     data: str | list[str] | Mapping[str, str],
     rhs: str | list[str] | Mapping[str, str] | re.Pattern[str],
 ) -> bool:
-    if isinstance(data, (str, bytes, re.Pattern)) and isinstance(rhs, (str, bytes)):
-        return bool(re.search(rhs, data))
-    return False
+    return _search_regex(data, rhs, 0)
 
 
 def lookup_iregex(
     data: str | list[str] | Mapping[str, str],
     rhs: str | list[str] | Mapping[str, str] | re.Pattern[str],
 ) -> bool:
-    if isinstance(data, (str, bytes, re.Pattern)) and isinstance(rhs, (str, bytes)):
-        return bool(re.search(rhs, data, re.IGNORECASE))
-    return False
+    return _search_regex(data, rhs, re.IGNORECASE)
 
 
 LOOKUP_NAME_MAP: Mapping[str, LookupProtocol] = {

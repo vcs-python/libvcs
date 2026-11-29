@@ -224,7 +224,7 @@ def test_filter_models_are_immutable() -> None:
 
     assert not hasattr(value, "__dict__")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        value.limit = 20  # type: ignore[misc]
+        value.limit = 20  # ty: ignore[invalid-assignment]
 
 
 class InvalidModelFixture(t.NamedTuple):

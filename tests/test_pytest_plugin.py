@@ -592,6 +592,6 @@ def test_repo_fixture_result_delegation(
     assert git_repo.path.exists()
 
     git_repo._custom_marker = "delegated"
-    assert git_repo.repo._custom_marker == "delegated"  # type: ignore[attr-defined]
+    assert git_repo.repo._custom_marker == "delegated"
     del git_repo._custom_marker
     assert not hasattr(git_repo.repo, "_custom_marker")

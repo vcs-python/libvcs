@@ -44,11 +44,10 @@ Lint:
 $ uv run ruff check . --fix --show-fixes
 ```
 
-[mypy](http://mypy-lang.org/) runs in strict mode (`[tool.mypy] strict =
-true`):
+[ty](https://docs.astral.sh/ty/) checks the package, tests and documentation. Ruff checks function signatures.
 
 ```console
-$ uv run mypy .
+$ uv run ty check
 ```
 
 Test:

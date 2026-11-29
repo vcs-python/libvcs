@@ -310,7 +310,7 @@ def test_git_init_validation_errors(tmp_path: pathlib.Path) -> None:
 
     # Test invalid template type
     with pytest.raises(TypeError, match="template must be a string or Path"):
-        repo.init(template=123)  # type: ignore
+        repo.init(template=123)  # ty: ignore[invalid-argument-type]
 
     # Test non-existent template directory
     with pytest.raises(ValueError, match="template directory does not exist"):
@@ -321,7 +321,7 @@ def test_git_init_validation_errors(tmp_path: pathlib.Path) -> None:
         ValueError,
         match="object_format must be either 'sha1' or 'sha256'",
     ):
-        repo.init(object_format="invalid")  # type: ignore
+        repo.init(object_format="invalid")  # ty: ignore[invalid-argument-type]
 
     # Test specifying both branch and initial_branch
     with pytest.raises(

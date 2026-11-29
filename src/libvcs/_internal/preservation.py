@@ -14,7 +14,7 @@ import stat
 import tempfile
 import typing as t
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from libvcs.sync.base import RecoveryToken, SyncConflict, SyncResult
 
@@ -120,7 +120,7 @@ class RecoveryStore:
         )
 
     @contextlib.contextmanager
-    def lock(self) -> Iterator[None]:
+    def lock(self) -> Generator[None, None, None]:
         """Exclude concurrent library operations without waiting."""
         if os.name != "posix":
             msg = "recovery requires POSIX ownership locks"

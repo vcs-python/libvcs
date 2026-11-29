@@ -88,22 +88,16 @@ watch-ruff:
         just _entr-warn
     fi
 
-# Run mypy type checker
+# Check maintained Python files
 [group: 'lint']
-mypy:
-    uv run mypy $({{ py_files }})
+ty:
+    uv run ty check
+    uv run ruff check --select ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206 src/libvcs/_vendor/*.py
 
-# Watch files and run mypy on change
+# Watch maintained Python files for typing changes
 [group: 'lint']
-watch-mypy:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v entr > /dev/null; then
-        {{ py_files }} | entr -c just mypy
-    else
-        just mypy
-        just _entr-warn
-    fi
+watch-ty:
+    uv run ty check --watch
 
 # Format markdown files with prettier
 [group: 'format']

@@ -137,7 +137,7 @@ def test_run_callback_failure_reaps_child(
 ) -> None:
     """An exception from streamed output stops the child before propagating."""
     processes: list[subprocess.Popen[bytes]] = []
-    original_popen = subprocess.Popen
+    original_popen = subprocess.Popen[bytes]
 
     def capture(*args: t.Any, **kwargs: t.Any) -> subprocess.Popen[bytes]:
         process = original_popen(*args, **kwargs)
