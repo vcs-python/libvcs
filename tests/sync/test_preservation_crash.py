@@ -122,7 +122,12 @@ class Checkout(t.NamedTuple):
 
 
 def _backend(repo: Sync) -> str:
-    return {GitSync: "git", HgSync: "hg", SvnSync: "svn"}[type(repo)]
+    names: dict[type[GitSync | HgSync | SvnSync], str] = {
+        GitSync: "git",
+        HgSync: "hg",
+        SvnSync: "svn",
+    }
+    return names[type(repo)]
 
 
 def _status(repo: Sync) -> str:

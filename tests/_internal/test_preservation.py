@@ -33,7 +33,7 @@ from libvcs._internal.preservation import RecoveryStore, atomic_record, inventor
 def test_target_rejects_invalid_selectors(kwargs: dict[str, object]) -> None:
     """Invalid selectors fail without invoking a backend."""
     with pytest.raises((ValueError, TypeError)):
-        SyncTarget(**kwargs)  # type: ignore[arg-type]
+        SyncTarget(**kwargs)  # ty: ignore[invalid-argument-type]
 
 
 def test_policy_and_target_are_immutable() -> None:
@@ -50,9 +50,9 @@ def test_policy_and_target_are_immutable() -> None:
     assert not hasattr(SyncConflict("file.txt", "text"), "__dict__")
     assert not hasattr(HgRemote("default", "https://example.com/hg"), "__dict__")
     with pytest.raises(ValueError, match="dirty"):
-        SyncPolicy(dirty="reset")  # type: ignore[arg-type]
+        SyncPolicy(dirty="reset")  # ty: ignore[invalid-argument-type]
     with pytest.raises(dataclasses.FrozenInstanceError):
-        SyncTarget(branch="main").branch = "next"  # type: ignore[misc]
+        SyncTarget(branch="main").branch = "next"  # ty: ignore[invalid-assignment]
 
 
 def test_store_publication_discovery_and_lock(tmp_path: pathlib.Path) -> None:

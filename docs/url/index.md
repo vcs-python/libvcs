@@ -257,7 +257,7 @@ in {mod}`urllib.parse` (undocumented).
 
   - For orgs on GitHub or GitLab, e.g.:
 
-    - `python:mypy` -> `git@github.com:python/mypy.git`
+    - `python:cpython` -> `git@github.com:python/cpython.git`
     - `inkscape:inkscape` -> `git@gitlab.com:inkscape/inkscape.git`
 
   - For out of domain trackers, e.g.

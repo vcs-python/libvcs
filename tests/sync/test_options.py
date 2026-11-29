@@ -107,7 +107,7 @@ def test_backend_options_are_frozen_and_hide_svn_password() -> None:
     assert not hasattr(options, "__dict__")
     assert not hasattr(position, "__dict__")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        options.depth = "files"  # type: ignore[misc]
+        options.depth = "files"  # ty: ignore[invalid-assignment]
 
     assert "secret" not in repr(options)
 
@@ -202,7 +202,7 @@ def test_backend_options_reject_nul_before_command_creation(
 ) -> None:
     """Strings destined for native argv cannot contain embedded NUL bytes."""
     with pytest.raises(ValueError, match=field):
-        options_type(**{field: "value\0suffix"})  # type: ignore[arg-type]
+        options_type(**{field: "value\0suffix"})  # ty: ignore[invalid-argument-type]
 
 
 def test_sync_constructors_reject_unknown_and_wrong_backend_options(
@@ -210,15 +210,15 @@ def test_sync_constructors_reject_unknown_and_wrong_backend_options(
 ) -> None:
     """Explicit constructors reject misspellings and backend mismatches."""
     with pytest.raises(TypeError, match="unexpected"):
-        GitSync(url="file:///unused", path=tmp_path, tls_verfy=False)  # type: ignore[call-arg]
+        GitSync(url="file:///unused", path=tmp_path, tls_verfy=False)  # ty: ignore[unknown-argument]
     with pytest.raises(TypeError, match="unexpected"):
-        BaseSync(url="file:///unused", path=tmp_path, revision="main")  # type: ignore[call-arg]
+        BaseSync(url="file:///unused", path=tmp_path, revision="main")  # ty: ignore[unknown-argument]
     with pytest.raises(TypeError, match="unexpected"):
-        GitOptions(dept=1)  # type: ignore[call-arg]
+        GitOptions(dept=1)  # ty: ignore[unknown-argument]
     with pytest.raises(TypeError, match="GitOptions"):
-        GitSync(url="file:///unused", path=tmp_path, options=HgOptions())  # type: ignore[arg-type]
+        GitSync(url="file:///unused", path=tmp_path, options=HgOptions())  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="unexpected"):
-        create_project(  # type: ignore[call-overload]
+        create_project(  # ty: ignore[no-matching-overload]
             url="file:///unused",
             path=tmp_path,
             vcs="git",
@@ -244,7 +244,7 @@ def test_create_project_forwards_backend_options(tmp_path: pathlib.Path) -> None
 
     assert repo.options is options
     with pytest.raises(TypeError, match="HgOptions"):
-        create_project(  # type: ignore[call-overload]
+        create_project(  # ty: ignore[no-matching-overload]
             url="https://example.com/repo",
             path=tmp_path,
             vcs="hg",
