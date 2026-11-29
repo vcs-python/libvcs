@@ -268,7 +268,8 @@ def test_create_project_forwards_hg_remotes(
         remotes={"upstream": remote},
     )
     assert repo.update_repo().ok
-    assert repo.remotes()["upstream"] == remote
+    assert repo.get_remotes()["upstream"] == remote
+    assert repo.get_remote("upstream") == remote
 
 
 def test_git_disabled_tls_option_runs_native_clone_and_fetch(

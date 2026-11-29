@@ -44,11 +44,12 @@ A synthesized `default` alias retains
 an existing push destination. An explicitly configured alias supplies both
 destinations, with push defaulting to its fetch URL when omitted.
 
-`remotes()` reads effective aliases, including native `%include` files.
-`set_remotes(overwrite=True)` writes configured aliases atomically. The method
-preserves comments and included files and owns a final `[paths]` block in
-`.hg/hgrc`; keep that block last when editing the file manually. Without
-`overwrite=True`, existing aliases remain unchanged.
+{meth}`~libvcs.sync.hg.HgSync.get_remotes` reads effective aliases, including
+native `%include` files, and {meth}`~libvcs.sync.hg.HgSync.get_remote` looks up
+one alias by name. `set_remotes(overwrite=True)` writes configured aliases
+atomically. The method preserves comments and included files and owns a final
+`[paths]` block in `.hg/hgrc`; keep that block last when editing the file
+manually. Without `overwrite=True`, existing aliases remain unchanged.
 
 Existing checkouts apply configured remotes after keep/warn and dirty-abort
 preflight. New checkouts start at the configured target before drift policy

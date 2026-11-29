@@ -42,7 +42,54 @@ version = git.version()
 info = git.build_options()
 ```
 
+#### Descriptive Git flag parameters and `get_` remote getters (#507)
+
+`_all` flags in {mod}`libvcs.cmd.git` take descriptive parameter names, and
+remote getters on {class}`~libvcs.sync.git.GitSync` and
+{class}`~libvcs.sync.hg.HgSync` use the `get_` prefix:
+
+| Method | Old parameter | New parameter |
+|--------|---------------|---------------|
+| {meth}`~libvcs.cmd.git.Git.clone` | `_all` | `all_branches` |
+| {meth}`~libvcs.cmd.git.Git.fetch` | `_all` | `all_remotes` |
+| {meth}`~libvcs.cmd.git.Git.pull` | `_all` | `all_remotes` |
+| {meth}`~libvcs.cmd.git.Git.help` | `_all` | `show_all` |
+| {meth}`~libvcs.cmd.git.Git.rev_list` | `_all` | `include_all_refs` |
+| {meth}`~libvcs.cmd.git.GitRemoteCmd.get_url` | `_all` | `all_urls` |
+| {meth}`~libvcs.cmd.git.GitStashCmd.save` | `_all` | `include_ignored` |
+| {meth}`~libvcs.cmd.git.GitStashManager.push` | `_all` | `include_ignored` |
+| {meth}`~libvcs.cmd.git.GitBranchManager.ls` | `_all` | `all_branches` |
+
+| Class | Old method | New method |
+|-------|------------|------------|
+| {class}`~libvcs.sync.git.GitSync` | `remotes()` | {meth}`~libvcs.sync.git.GitSync.get_remotes` |
+| {class}`~libvcs.sync.git.GitSync` | `remote(name)` | {meth}`~libvcs.sync.git.GitSync.get_remote` |
+| {class}`~libvcs.sync.hg.HgSync` | `remotes()` | {meth}`~libvcs.sync.hg.HgSync.get_remotes` |
+
+```python
+# Before
+git.fetch(_all=True)
+git.stashes.push(_all=True)
+git_repo.remotes()
+git_repo.remote("origin")
+hg_repo.remotes()
+
+# After
+git.fetch(all_remotes=True)
+git.stashes.push(include_ignored=True)
+git_repo.get_remotes()
+git_repo.get_remote("origin")
+hg_repo.get_remotes()
+```
+
 ### What's new
+
+#### Single-alias Mercurial remote lookup (#507)
+
+{meth}`~libvcs.sync.hg.HgSync.get_remote` reads one effective Mercurial
+`[paths]` alias by name (including `%include` files) and returns an
+{class}`~libvcs.sync.hg.HgRemote`, or `None` when absent or unreadable,
+matching {meth}`~libvcs.sync.git.GitSync.get_remote`.
 
 #### Structured Git build options (#491)
 
