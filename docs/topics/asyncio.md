@@ -115,6 +115,7 @@ Async APIs support async progress callbacks for real-time output streaming:
 For sync callbacks, use the wrapper:
 
 ```python
+>>> import datetime
 >>> from libvcs._internal.async_run import wrap_sync_callback
 >>> def my_sync_callback(output: str, timestamp: datetime.datetime) -> None:
 ...     print(output, end='')
