@@ -1518,7 +1518,7 @@ class GitSync(BaseSync):
                 remotes[r.remote_name] = remote
         return remotes
 
-    def get_remote(self, name: str, **kwargs: t.Any) -> GitRemote | None:
+    def get_remote(self, name: str) -> GitRemote | None:
         """Get the fetch and push URL for a specified remote name.
 
         Parameters
