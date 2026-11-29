@@ -24,6 +24,8 @@ _Notes on the upcoming release will be added here_
 
 <!-- Maintainers, insert migration notes for the next release here -->
 
+## libvcs 0.48.0 (2026-11-29)
+
 ### Git version handling API changes (#491)
 
 - `Git.version()` now returns a `Version` object instead of a string, and
