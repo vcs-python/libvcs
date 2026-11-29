@@ -163,6 +163,8 @@ branch = true
 parallel = true
 omit = [
   "docs/conf.py",
+  "tests/benchmarks/*",
+  "tests/test_fixture_performance.py",
 ]
 
 [tool.coverage.report]
