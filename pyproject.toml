@@ -81,7 +81,7 @@ dev = [
   "pytest-cov",
   # Lint
   "ruff>=0.17.3",
-  "mypy",
+  "ty==0.0.113",
 ]
 
 docs = [
@@ -108,7 +108,7 @@ coverage =[
 ]
 lint = [
   "ruff>=0.17.3",
-  "mypy",
+  "ty==0.0.113",
 ]
 
 [project.entry-points.pytest11]
@@ -119,6 +119,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.uv.exclude-newer-package]
+ty = false
 # git-pull packages release in lockstep with their workspaces, so a
 # fresh release blocking on the 3-day cooldown blocks every
 # contributor's `uv sync` until it clears. `false` exempts each
@@ -143,20 +144,14 @@ sphinx-gp-theme = false
 sphinx-ux-autodoc-layout = false
 sphinx-ux-badges = false
 
-[tool.mypy]
-strict = true
-python_version = "3.11"
-files = [
-  "src",
-  "tests",
-]
-exclude = [
-  "src/libvcs/_vendor",
-]
+[tool.ty.environment]
+python-version = "3.11"
 
-[[tool.mypy.overrides]]
-module = ["pytest_codspeed.*"]
-ignore_missing_imports = true
+[tool.ty.src]
+exclude = ["src/libvcs/_vendor"]
+
+[tool.ty.terminal]
+error-on-warning = true
 
 [tool.coverage.run]
 branch = true
@@ -191,6 +186,7 @@ extend-exclude = ["src/libvcs/_vendor"]
 # set, and an explicit `select` would replace it rather than extend it.
 # `extend-select` layers this project's additional linters on top.
 extend-select = [
+  "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
   "E", # pycodestyle
   "F", # pyflakes
   "I", # isort

@@ -22,7 +22,7 @@ was asked for.
 | `docs/` | Sphinx (MyST) site; build with `just build-docs` |
 | `CHANGES` | Changelog; rendered as the docs changelog page |
 | `README.md` | Project overview; listed in `testpaths` (see below) |
-| `justfile` | Task runner for tests, lint, mypy, and docs |
+| `justfile` | Task runner for tests, lint, ty, and docs |
 
 ## Which policy applies
 

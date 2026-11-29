@@ -22,7 +22,7 @@ Tests, documentation builds, formatting, and linting.
 :::{grid-item-card} Code Style
 :link: code-style
 :link-type: doc
-Ruff, mypy, NumPy docstrings, import conventions.
+Ruff, ty, NumPy docstrings, import conventions.
 :::
 
 :::{grid-item-card} Releasing
