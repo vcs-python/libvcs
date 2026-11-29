@@ -50,6 +50,13 @@ CPU architecture, commit, type sizes, and shell path.
 
 ### Internal
 
+#### _internal: Add file locking module (#501)
+
+- Add {class}`~libvcs._internal.file_lock.FileLock` for cross-platform file locking
+- Add {func}`~libvcs._internal.file_lock.atomic_init` for race-free initialization
+- Support both sync and async usage patterns
+- Useful for pytest-xdist compatibility
+
 #### _internal: Add copytree_reflink for CoW-optimized copying (#503)
 
 - Add {func}`~libvcs._internal.copy.copytree_reflink` using `cp --reflink=auto`

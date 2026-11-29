@@ -68,6 +68,7 @@ copy
 exc
 types
 dataclasses
+file_lock
 query_list
 run
 subprocess
