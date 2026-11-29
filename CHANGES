@@ -64,6 +64,13 @@ CPU architecture, commit, type sizes, and shell path.
 - Falls back to {func}`shutil.copytree` on unsupported filesystems
 - Used by pytest fixtures for faster test setup
 
+### Tests
+
+#### tests: Add async tests for file_lock module (#505)
+
+- Add {class}`TestAsyncFileLock` with 8 async tests
+- Add {class}`TestAsyncAtomicInit` with 4 async tests
+
 ### Development
 
 #### CI: CodSpeed performance benchmarks (#525)
