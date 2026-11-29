@@ -20,6 +20,8 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+The package, tests and Sphinx configuration now run through ty. Version ordering, regular-expression matching and VCS command behavior retain their existing runtime contracts. ([#567](https://github.com/vcs-python/libvcs/pull/567))
+
 ### Breaking changes
 
 #### `Git.version` returns a parsed `Version` (#491)
