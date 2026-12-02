@@ -1,0 +1,247 @@
+"""POSIX PTY and VT500 terminal tests for Git subprocess and progress handling."""
+
+from __future__ import annotations
+
+import asyncio
+import collections.abc
+import contextlib
+import http.server
+import importlib.util
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import textwrap
+import threading
+import typing as t
+
+import pytest
+
+if t.TYPE_CHECKING:
+    from libvt.pytest_plugin import PtyFactory
+
+pytestmark = [
+    pytest.mark.skipif(
+        importlib.util.find_spec("libvt") is None,
+        reason="requires libvt[pytest] on Python >= 3.12",
+    ),
+    pytest.mark.skipif(
+        shutil.which("git") is None,
+        reason="git is not available",
+    ),
+]
+
+
+class _BasicAuth401Handler(http.server.BaseHTTPRequestHandler):
+    """HTTP handler returning ``401 Unauthorized`` with ``Basic`` challenge."""
+
+    def _send_unauthorized(self) -> None:
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="git"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        """Challenge ``GET`` smart-HTTP discovery requests."""
+        self._send_unauthorized()
+
+    def do_POST(self) -> None:
+        """Challenge ``POST`` upload-pack requests."""
+        self._send_unauthorized()
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        """Silence per-request stderr noise during tests."""
+
+
+@contextlib.contextmanager
+def _unauthorized_git_http_server() -> collections.abc.Generator[str, None, None]:
+    """Run a loopback HTTP server challenging every request with ``401``."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BasicAuth401Handler)
+    thread = threading.Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": 0.05},
+        daemon=True,
+    )
+    thread.start()
+    host, port = server.server_address[:2]
+    host_str = host.decode("ascii") if isinstance(host, bytes) else host
+    try:
+        yield f"http://{host_str}:{port}/repo.git"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def _isolated_git_pty_env(home_dir: pathlib.Path) -> dict[str, str]:
+    """Build a child environment stripped of ambient credential helpers."""
+    stripped = {
+        "GIT_ASKPASS",
+        "GIT_CONFIG",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_TERMINAL_PROMPT",
+        "GCM_INTERACTIVE",
+        "SSH_ASKPASS",
+    }
+    env = {k: v for k, v in os.environ.items() if k not in stripped}
+    env["HOME"] = str(home_dir)
+    env["XDG_CONFIG_HOME"] = str(home_dir / ".config")
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["TERM"] = "xterm-256color"
+    return env
+
+
+def test_git_tty_401_fails_fast_without_credential_prompt(
+    tmp_path: pathlib.Path,
+    vt_pty: PtyFactory,
+) -> None:
+    """Controlling ``/dev/tty`` does not hang on 401 HTTPS remotes."""
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    child_env = _isolated_git_pty_env(home_dir)
+
+    existing = tmp_path / "existing"
+    subprocess.run(
+        ["git", "init", "-b", "main", str(existing)],
+        env=child_env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(existing),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+        env=child_env,
+        check=True,
+        capture_output=True,
+    )
+
+    clone_dest = tmp_path / "clone-dest"
+    child_script = textwrap.dedent(
+        """\
+        import sys
+        from libvcs import exc
+        from libvcs.cmd.git import Git
+        from libvcs.sync.git import GitSync
+
+        auth_url, clone_dest, existing = sys.argv[1], sys.argv[2], sys.argv[3]
+
+        try:
+            GitSync(url=auth_url, path=clone_dest).obtain()
+        except exc.CommandError:
+            pass
+        else:
+            raise SystemExit("obtain() unexpectedly succeeded")
+
+        git = Git(path=existing)
+        git.remotes.add(name="origin", url=auth_url)
+        try:
+            git.fetch(check_returncode=True)
+        except exc.CommandError:
+            pass
+        else:
+            raise SystemExit("fetch() unexpectedly succeeded")
+
+        result = GitSync(url=auth_url, path=existing).update_repo()
+        if result.ok or not any(err.step == "fetch" for err in result.errors):
+            raise SystemExit(f"unexpected update_repo result: {result!r}")
+
+        print("NO_TTY_PROMPT_OK", flush=True)
+        """
+    )
+
+    with _unauthorized_git_http_server() as auth_url:
+
+        async def _exercise() -> tuple[str, int, bool]:
+            async with vt_pty(
+                [
+                    sys.executable,
+                    "-u",
+                    "-c",
+                    child_script,
+                    auth_url,
+                    str(clone_dest),
+                    str(existing),
+                ],
+                rows=12,
+                cols=80,
+                env=child_env,
+                tty_mode="cooked",
+            ) as pty:
+                snap = await pty.wait_for(lambda _s: pty.eof, timeout=3.0)
+                rc = await asyncio.wait_for(pty.process.wait(), timeout=1.0)
+                return snap.text, rc, pty.eof
+
+        screen_text, returncode, reached_eof = asyncio.run(_exercise())
+
+    assert reached_eof is True
+    assert returncode == 0, screen_text
+    assert "Username for" not in screen_text
+    assert "NO_TTY_PROMPT_OK" in screen_text
+
+
+def test_git_run_caller_terminal_prompt_override_reaches_pty(
+    tmp_path: pathlib.Path,
+    vt_pty: PtyFactory,
+) -> None:
+    """Explicit ``GIT_TERMINAL_PROMPT=1`` in ``Git.run(env=...)`` is preserved."""
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    child_env = _isolated_git_pty_env(home_dir)
+
+    repo_dir = tmp_path / "repo"
+    subprocess.run(
+        ["git", "init", "-b", "main", str(repo_dir)],
+        env=child_env,
+        check=True,
+        capture_output=True,
+    )
+
+    child_script = textwrap.dedent(
+        """\
+        import os, sys
+        from libvcs.cmd.git import Git
+
+        auth_url, repo_dir = sys.argv[1], sys.argv[2]
+        Git(path=repo_dir).run(
+            ["ls-remote", auth_url],
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "1"},
+        )
+        """
+    )
+
+    with _unauthorized_git_http_server() as auth_url:
+
+        async def _exercise() -> str:
+            async with vt_pty(
+                [
+                    sys.executable,
+                    "-u",
+                    "-c",
+                    child_script,
+                    auth_url,
+                    str(repo_dir),
+                ],
+                rows=12,
+                cols=80,
+                env=child_env,
+                tty_mode="cooked",
+            ) as pty:
+                snap = await pty.wait_for("Username for", timeout=3.0)
+                return snap.text
+
+        screen_text = asyncio.run(_exercise())
+
+    assert "Username for" in screen_text
