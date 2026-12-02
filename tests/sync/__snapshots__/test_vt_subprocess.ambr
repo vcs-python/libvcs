@@ -1,0 +1,124 @@
+# serializer version: 1
+# name: test_git_clone_and_update_progress_transition_snapshot
+  dict({
+    'diff': '''
+      header: size=80x9 cursor=(2,0,vis=True) alt=False modes=[LNM] -> size=80x9 cursor=(7,0,vis=True) alt=False modes=[LNM]
+      row 2 cols 19..36: ' 50% (2/4)       ' -> '100% (4/4), done.'
+      row 3 cols 0..17: '                 ' -> 'fetch --progress:'
+      row 4 cols 0..36: '                                    ' -> 'Receiving objects: 100% (2/2), done.'
+      styles: ['  r1[8..37]: bold fg=green'] -> ['  r1[8..37]: bold fg=green', '  r5[3..7]: fg=green', '  r5[10..21]: fg=red', '  r6[0..9]: fg=yellow', '  r6[9..13]: bold fg=cyan', '  r6[13..17]: fg=yellow', '  r6[17..21]: bold fg=green', '  r6[21..23]: fg=yellow', '  r6[23..34]: bold fg=red', '  r6[34..36]: fg=yellow', '  r6[36..47]: bold fg=red', '  r6[47..48]: fg=yellow']
+      - size=80x9 cursor=(2,0,vis=True) alt=False modes=[LNM]
+      + size=80x9 cursor=(7,0,vis=True) alt=False modes=[LNM]
+        ┌────────────────────────────────────────────────────────────────────────────────┐
+        │Cloning into 'repo'...                                                          │
+        │remote: Enumerating objects: 4, done.                                           │
+      - │Receiving objects:  50% (2/4)                                                   │
+      + │Receiving objects: 100% (4/4), done.                                            │
+        │                   ^^    ^   ^ ^^^^^                                            │
+      - │                                                                                │
+      + │fetch --progress:                                                               │
+        │^^^^^ ^^^^^^^^^^^                                                               │
+      - │                                                                                │
+      - │                                                                                │
+      - │                                                                                │
+      + │Receiving objects: 100% (2/2), done.                                            │
+        │^^^^^^^^^ ^^^^^^^^ ^^^^ ^^^^^^ ^^^^^                                            │
+      + │## main...origin/main                                                           │
+      + │8f1daf9 (HEAD -> main, origin/main, origin/HEAD) second commit                  │
+        │                                                                                │
+        │                                                                                │
+        ...
+        styles:
+          r1[8..37]: bold fg=green
+      +   r5[3..7]: fg=green
+      +   r5[10..21]: fg=red
+      +   r6[0..9]: fg=yellow
+      +   r6[9..13]: bold fg=cyan
+      +   r6[13..17]: fg=yellow
+      +   r6[17..21]: bold fg=green
+      +   r6[21..23]: fg=yellow
+      +   r6[23..34]: bold fg=red
+      +   r6[34..36]: fg=yellow
+      +   r6[36..47]: bold fg=red
+      +   r6[47..48]: fg=yellow
+    ''',
+    'done_progress': '''
+      size=80x9 cursor=(7,0,vis=True) alt=False modes=[LNM]
+      ┌────────────────────────────────────────────────────────────────────────────────┐
+      │Cloning into 'repo'...                                                          │
+      │remote: Enumerating objects: 4, done.                                           │
+      │Receiving objects: 100% (4/4), done.                                            │
+      │fetch --progress:                                                               │
+      │Receiving objects: 100% (2/2), done.                                            │
+      │## main...origin/main                                                           │
+      │8f1daf9 (HEAD -> main, origin/main, origin/HEAD) second commit                  │
+      │                                                                                │
+      │                                                                                │
+      └────────────────────────────────────────────────────────────────────────────────┘
+      styles:
+        r1[8..37]: bold fg=green
+        r5[3..7]: fg=green
+        r5[10..21]: fg=red
+        r6[0..9]: fg=yellow
+        r6[9..13]: bold fg=cyan
+        r6[13..17]: fg=yellow
+        r6[17..21]: bold fg=green
+        r6[21..23]: fg=yellow
+        r6[23..34]: bold fg=red
+        r6[34..36]: fg=yellow
+        r6[36..47]: bold fg=red
+        r6[47..48]: fg=yellow
+    ''',
+    'mid_progress': '''
+      size=80x9 cursor=(2,0,vis=True) alt=False modes=[LNM]
+      ┌────────────────────────────────────────────────────────────────────────────────┐
+      │Cloning into 'repo'...                                                          │
+      │remote: Enumerating objects: 4, done.                                           │
+      │Receiving objects:  50% (2/4)                                                   │
+      │                                                                                │
+      │                                                                                │
+      │                                                                                │
+      │                                                                                │
+      │                                                                                │
+      │                                                                                │
+      └────────────────────────────────────────────────────────────────────────────────┘
+      styles:
+        r1[8..37]: bold fg=green
+    ''',
+  })
+# ---
+# name: test_git_tty_401_error_screen_snapshot
+  size=80x12 cursor=(8,0,vis=True) alt=False modes=[]
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │[obtain] rc=128                                                                 │
+  │Cloning into '<TMP>/clone-dest'...                                              │
+  │fatal: could not read Username for 'http://127.0.0.1:<PORT>': terminal prompts d│W
+  │isabled                                                                         │
+  │[update:fetch] ok=False                                                         │
+  │Command failed with code 128: git fetch --all --prune --                        │
+  │fatal: could not read Username for 'http://127.0.0.1:<PORT>': terminal prompts d│W
+  │isabled                                                                         │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..8]: bold fg=red
+    r4[0..14]: bold fg=yellow
+# ---
+# name: test_run_utf8_cjk_progress_and_backslashreplace_snapshot
+  size=80x4 cursor=(1,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │✓ …日本 synced 100%                                                             │
+  │error: …日本 bad=\xff\xfe eof=\xe2\x80                                          │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: bold fg=green
+    r0[8..19]: fg=cyan
+    r1[0..6]: bold fg=red
+    r1[17..25]: fg=yellow
+    r1[30..38]: fg=magenta
+# ---
