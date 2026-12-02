@@ -3109,8 +3109,15 @@ def test_git_run_disables_terminal_prompt_by_default(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``Git.run`` defaults ``GIT_TERMINAL_PROMPT=0`` unless caller-supplied."""
+    """``Git.run`` defaults ``GIT_TERMINAL_PROMPT=0`` when a controlling TTY exists."""
     monkeypatch.delenv("GIT_TERMINAL_PROMPT", raising=False)
+    # Without a controlling /dev/tty, _default_git_env(None) keeps env=None so
+    # Popen avoids copying os.environ on headless calls.
+    monkeypatch.setattr(git, "_has_controlling_tty", lambda: False)
+    assert git._default_git_env(None) is None
+
+    # With a controlling /dev/tty attached, Git.run injects GIT_TERMINAL_PROMPT=0.
+    monkeypatch.setattr(git, "_has_controlling_tty", lambda: True)
     repo = git.Git(path=tmp_path)
     probe = (
         f"!{sys.executable} -c "

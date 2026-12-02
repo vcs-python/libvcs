@@ -13,6 +13,7 @@ from __future__ import annotations
 import codecs
 import contextlib
 import datetime
+import functools
 import logging
 import os
 import selectors
@@ -40,8 +41,11 @@ def console_to_str(s: bytes) -> str:
         return str(s)
 
 
-def _make_stderr_decoder(encoding: str | None) -> codecs.IncrementalDecoder:
-    """Build an incremental stderr decoder with ``backslashreplace`` fallback."""
+@functools.lru_cache(maxsize=8)
+def _stderr_decoder_factory(
+    encoding: str | None,
+) -> t.Callable[..., codecs.IncrementalDecoder]:
+    """Return a cached :class:`codecs.IncrementalDecoder` class for *encoding*."""
     enc = encoding or console_encoding or "utf-8"
     try:
         codec_name = codecs.lookup(enc).name
@@ -49,8 +53,12 @@ def _make_stderr_decoder(encoding: str | None) -> codecs.IncrementalDecoder:
         codec_name = "utf-8"
     if encoding is None and codec_name == "ascii":
         codec_name = "utf-8"
-    decoder_cls = codecs.getincrementaldecoder(codec_name)
-    return decoder_cls(errors="backslashreplace")
+    return codecs.getincrementaldecoder(codec_name)
+
+
+def _make_stderr_decoder(encoding: str | None) -> codecs.IncrementalDecoder:
+    """Build an incremental stderr decoder with ``backslashreplace`` fallback."""
+    return _stderr_decoder_factory(encoding)(errors="backslashreplace")
 
 
 if t.TYPE_CHECKING:
@@ -390,11 +398,8 @@ def _wait_with_deadline(
     buffers: dict[t.IO[bytes], list[bytes]] = {}
     registered: set[t.IO[bytes]] = set()
     fds_to_restore: list[int] = []
-    stderr_decoder = (
-        _make_stderr_decoder(encoding)
-        if callback is not None and callable(callback)
-        else None
-    )
+    has_callback = callback is not None and callable(callback)
+    stderr_decoder: codecs.IncrementalDecoder | None = None
 
     for stream in (proc.stdout, proc.stderr):
         if stream is None:
@@ -425,9 +430,12 @@ def _wait_with_deadline(
                         buffers[stream].append(trailing)
                     if (
                         stream is proc.stderr
-                        and stderr_decoder is not None
+                        and has_callback
                         and callback is not None
+                        and (trailing or stderr_decoder is not None)
                     ):
+                        if stderr_decoder is None:
+                            stderr_decoder = _make_stderr_decoder(encoding)
                         decoded_tail = stderr_decoder.decode(trailing, final=True)
                         if decoded_tail:
                             callback(
@@ -501,11 +509,9 @@ def _wait_with_deadline(
                             )
                     continue
                 buffers[stream].append(chunk)
-                if (
-                    stream is proc.stderr
-                    and stderr_decoder is not None
-                    and callback is not None
-                ):
+                if stream is proc.stderr and has_callback and callback is not None:
+                    if stderr_decoder is None:
+                        stderr_decoder = _make_stderr_decoder(encoding)
                     decoded = stderr_decoder.decode(chunk, final=False)
                     if decoded:
                         callback(
