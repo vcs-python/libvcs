@@ -9,6 +9,7 @@ import http.server
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -22,12 +23,18 @@ if t.TYPE_CHECKING:
     import datetime
 
     from libvt.pytest_plugin import PtyFactory, TerminalFactory
-    from libvt.terminal import Terminal
+    from libvt.terminal import Snapshot, Terminal
+    from syrupy.assertion import SnapshotAssertion
+
+_HAS_VT_SYRUPY = (
+    importlib.util.find_spec("libvt") is not None
+    and importlib.util.find_spec("syrupy") is not None
+)
 
 pytestmark = [
     pytest.mark.skipif(
-        importlib.util.find_spec("libvt") is None,
-        reason="requires libvt[pytest] on Python >= 3.12",
+        not _HAS_VT_SYRUPY,
+        reason="requires libvt[pytest,syrupy] on Python >= 3.12",
     ),
     pytest.mark.skipif(
         shutil.which("git") is None,
@@ -352,3 +359,281 @@ def test_git_clone_color_ui_always_progress_renders_in_vt_terminal(
     assert "\ufffd" not in joined
     assert "…日本-clone" in vt_terminal.lines[0]
     assert any("100%" in line and "done." in line for line in vt_terminal.lines)
+
+
+def test_git_tty_401_error_screen_snapshot(
+    tmp_path: pathlib.Path,
+    vt_pty: PtyFactory,
+    vt_snapshot: SnapshotAssertion,
+) -> None:
+    """Snapshot 401 ``GitSync.obtain()`` and ``update_repo()`` PTY error screen."""
+    from libvt.testing import vt_screen
+
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    child_env = _isolated_git_pty_env(home_dir)
+
+    existing = tmp_path / "existing"
+    subprocess.run(
+        ["git", "init", "-b", "main", str(existing)],
+        env=child_env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(existing),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+        env=child_env,
+        check=True,
+        capture_output=True,
+    )
+
+    clone_dest = tmp_path / "clone-dest"
+    child_script = textwrap.dedent(
+        """\
+        import sys
+        from libvcs import exc
+        from libvcs.cmd.git import Git
+        from libvcs.sync.git import GitSync
+
+        auth_url, clone_dest, existing = sys.argv[1], sys.argv[2], sys.argv[3]
+
+        try:
+            GitSync(url=auth_url, path=clone_dest).obtain()
+        except exc.CommandError as err:
+            print(f"\\x1b[1;31m[obtain]\\x1b[0m rc={err.returncode}", flush=True)
+            print((err.output or "").rstrip("\\n"), flush=True)
+        else:
+            raise SystemExit("obtain() unexpectedly succeeded")
+
+        Git(path=existing).remotes.add(name="origin", url=auth_url)
+        result = GitSync(url=auth_url, path=existing).update_repo()
+        if result.ok or not result.errors:
+            raise SystemExit(f"unexpected update_repo result: {result!r}")
+        for sync_err in result.errors:
+            print(
+                f"\\x1b[1;33m[update:{sync_err.step}]\\x1b[0m ok={result.ok}",
+                flush=True,
+            )
+            print(sync_err.message.rstrip("\\n"), flush=True)
+        """
+    )
+
+    with _unauthorized_git_http_server() as auth_url:
+
+        async def _exercise() -> tuple[Snapshot, int, bool]:
+            async with vt_pty(
+                [
+                    sys.executable,
+                    "-u",
+                    "-c",
+                    child_script,
+                    auth_url,
+                    str(clone_dest),
+                    str(existing),
+                ],
+                rows=12,
+                cols=80,
+                env=child_env,
+                tty_mode="cooked",
+            ) as pty:
+                snap = await pty.wait_for(lambda _s: pty.eof, timeout=3.0)
+                rc = await asyncio.wait_for(pty.process.wait(), timeout=1.0)
+                return snap, rc, pty.eof
+
+        snap, returncode, reached_eof = asyncio.run(_exercise())
+
+    scrubbers = [
+        (r"127\.0\.0\.1:\d+", "127.0.0.1:<PORT>"),
+        (re.escape(str(tmp_path)), "<TMP>"),
+    ]
+    unwrapped_text = "".join(
+        snap[idx].text + ("" if snap[idx].wrapped else "\n") for idx in range(snap.rows)
+    )
+    assert reached_eof is True
+    assert returncode == 0, unwrapped_text
+    assert snap.cursor.visible is True
+    assert "terminal prompts disabled" in unwrapped_text
+    assert not any(
+        line.startswith("Username for ") for line in unwrapped_text.splitlines()
+    )
+    assert vt_screen(snap, scrubbers=scrubbers) == vt_snapshot
+
+
+def test_git_clone_and_update_progress_transition_snapshot(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    vt_factory: TerminalFactory,
+    vt_snapshot: SnapshotAssertion,
+) -> None:
+    r"""Snapshot ``\r`` progress overwrite and diff across clone and fetch."""
+    from libvt.testing import vt_screen
+
+    from libvcs.cmd.git import Git
+    from libvcs.sync.git import GitSync
+
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    base_env = _isolated_git_pty_env(home_dir)
+    git_env_1 = {
+        **base_env,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_AUTHOR_DATE": "2025-01-01T00:00:00+00:00",
+        "GIT_COMMITTER_DATE": "2025-01-01T00:00:00+00:00",
+    }
+    git_env_2 = {
+        **git_env_1,
+        "GIT_AUTHOR_DATE": "2025-01-01T00:01:00+00:00",
+        "GIT_COMMITTER_DATE": "2025-01-01T00:01:00+00:00",
+    }
+    for key, val in git_env_2.items():
+        monkeypatch.setenv(key, val)
+
+    remote = tmp_path / "remote"
+    subprocess.run(
+        ["git", "init", "--object-format=sha1", "-b", "main", str(remote)],
+        env=git_env_1,
+        check=True,
+        capture_output=True,
+    )
+    (remote / "README.md").write_text("hello\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(remote), "add", "README.md"], env=git_env_1, check=True
+    )
+    subprocess.run(
+        ["git", "-C", str(remote), "commit", "-m", "initial commit"],
+        env=git_env_1,
+        check=True,
+        capture_output=True,
+    )
+
+    dest = tmp_path / "dest"
+    live_term = vt_factory(rows=12, cols=100)
+    live_term.feed(b"\x1b[20h")
+
+    def _feed_live(output: str, timestamp: datetime.datetime) -> None:
+        del timestamp
+        live_term.feed(output.encode("utf-8"))
+
+    Git(path=dest, progress_callback=_feed_live).clone(
+        url=remote.as_uri(),
+        progress=True,
+        config={"color.ui": "always"},
+        env=git_env_1,
+        log_in_real_time=True,
+        check_returncode=True,
+    )
+
+    (remote / "README.md").write_text("hello\nworld\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(remote), "add", "README.md"], env=git_env_2, check=True
+    )
+    subprocess.run(
+        ["git", "-C", str(remote), "commit", "-m", "second commit"],
+        env=git_env_2,
+        check=True,
+        capture_output=True,
+    )
+
+    sync_result = GitSync(
+        url=remote.as_uri(),
+        path=dest,
+        progress_callback=_feed_live,
+    ).update_repo()
+    assert sync_result.ok is True
+    assert "done." in live_term.text
+    assert "From " in live_term.text
+    assert "\x1b" not in live_term.text
+
+    status_sgr = Git(path=dest).run(
+        ["status", "--short", "--branch"],
+        config={"color.status": "always"},
+        env=git_env_2,
+    )
+    log_sgr = Git(path=dest).run(
+        ["log", "-1", "--oneline", "--decorate=short"],
+        config={"color.ui": "always"},
+        env=git_env_2,
+    )
+
+    term = vt_factory(rows=9, cols=80)
+    term.feed(b"\x1b[20h")
+    term.feed(b"Cloning into 'repo'...\n")
+    term.feed(b"remote: \x1b[1;32mEnumerating objects: 4, done.\x1b[m\n")
+    term.feed(b"Receiving objects:  25% (1/4)\r")
+    term.feed(b"Receiving objects:  50% (2/4)\r")
+    mid_progress = term.snapshot()
+
+    term.feed(b"Receiving objects: 100% (4/4), done.\r\n")
+    term.feed(b"fetch --progress:\n")
+    term.feed(b"Receiving objects:  50% (1/2)\r")
+    term.feed(b"Receiving objects: 100% (2/2), done.\r\n")
+    term.feed(f"{status_sgr.rstrip()}\n{log_sgr.rstrip()}\n".encode())
+    done_progress = term.snapshot()
+
+    assert {
+        "mid_progress": vt_screen(mid_progress),
+        "done_progress": vt_screen(done_progress),
+        "diff": vt_screen(done_progress, diff=mid_progress),
+    } == vt_snapshot
+
+
+def test_run_utf8_cjk_progress_and_backslashreplace_snapshot(
+    vt_factory: TerminalFactory,
+    vt_snapshot: SnapshotAssertion,
+) -> None:
+    r"""Snapshot 128-byte split UTF-8 CJK ``\r`` progress and ``backslashreplace``."""
+    from libvt.testing import vt_screen
+
+    from libvcs._internal.run import run
+
+    frame_1 = b"step 1: " + b"a" * 52 + b"\r"
+    frame_2_prefix = b"\x1b[1;36msync: " + b"b" * 53
+    assert len(frame_1) + len(frame_2_prefix) == 127
+    frame_2 = frame_2_prefix + "…日本\x1b[0m 50%\r".encode()
+    frame_3 = (
+        "\x1b[1;32m✓\x1b[0m …日本 \x1b[36msynced 100%\x1b[0m" + " " * 53 + "\r\n"
+    ).encode()
+    diag = (
+        b"\x1b[1;31merror:\x1b[0m "
+        + "…日本 ".encode()
+        + b"bad=\x1b[33m\xff\xfe\x1b[0m eof=\x1b[35m\xe2\x80"
+    )
+    payload = frame_1 + frame_2 + frame_3 + diag
+
+    chunks: list[str] = []
+    run(
+        [
+            sys.executable,
+            "-c",
+            f"import os, time; os.write(2, {payload!r}); time.sleep(0.05)",
+        ],
+        callback=lambda output, timestamp: chunks.append(output),
+    )
+
+    joined = "".join(chunks)
+    assert "\ufffd" not in joined
+    assert "\\xe2\\x80\\xa6" not in joined
+    assert "bad=\x1b[33m\\xff\\xfe\x1b[0m" in joined
+    assert "eof=\x1b[35m\\xe2\\x80" in joined
+
+    term = vt_factory(rows=4, cols=80)
+    term.feed(b"\x1b[20h")
+    for chunk in chunks:
+        term.feed(chunk.encode("utf-8"))
+
+    assert vt_screen(term) == vt_snapshot
