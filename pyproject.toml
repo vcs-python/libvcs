@@ -68,6 +68,7 @@ dev = [
   "sphinx-autobuild",
   # Testing
   "gp-libs>=0.0.19",
+  "libvt[pytest]>=0.0.1a5,<0.1; python_version >= '3.12'",
   "pytest",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -93,6 +94,7 @@ docs = [
 ]
 testing = [
   "gp-libs>=0.0.19",
+  "libvt[pytest]>=0.0.1a5,<0.1; python_version >= '3.12'",
   "pytest",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -127,6 +129,7 @@ ty = false
 # committing a date that would age into the lockfile. Mirrors the
 # pattern at vcspull/pyproject.toml for libvcs.
 gp-libs = false
+libvt = false
 gp-furo-theme = false
 gp-sphinx = false
 sphinx-autodoc-api-style = false
@@ -143,6 +146,10 @@ sphinx-gp-sitemap = false
 sphinx-gp-theme = false
 sphinx-ux-autodoc-layout = false
 sphinx-ux-badges = false
+
+[tool.ty.analysis]
+# libvt is a Python 3.12+ test dependency, absent in Python 3.11 environments
+allowed-unresolved-imports = ["libvt", "libvt.**"]
 
 [tool.ty.environment]
 python-version = "3.11"
