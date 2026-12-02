@@ -68,7 +68,8 @@ dev = [
   "sphinx-autobuild",
   # Testing
   "gp-libs>=0.0.19",
-  "libvt[pytest]>=0.0.1a5,<0.1; python_version >= '3.12'",
+  "libvt[pytest,syrupy]>=0.0.1a5,<0.1; python_version >= '3.12'",
+  "syrupy>=7.0.3; python_version >= '3.12'",
   "pytest",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -94,7 +95,8 @@ docs = [
 ]
 testing = [
   "gp-libs>=0.0.19",
-  "libvt[pytest]>=0.0.1a5,<0.1; python_version >= '3.12'",
+  "libvt[pytest,syrupy]>=0.0.1a5,<0.1; python_version >= '3.12'",
+  "syrupy>=7.0.3; python_version >= '3.12'",
   "pytest",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -148,8 +150,8 @@ sphinx-ux-autodoc-layout = false
 sphinx-ux-badges = false
 
 [tool.ty.analysis]
-# libvt is a Python 3.12+ test dependency, absent in Python 3.11 environments
-allowed-unresolved-imports = ["libvt", "libvt.**"]
+# libvt and syrupy are Python 3.12+ test dependencies, absent in Python 3.11 environments
+allowed-unresolved-imports = ["libvt", "libvt.**", "syrupy", "syrupy.**"]
 
 [tool.ty.environment]
 python-version = "3.11"
