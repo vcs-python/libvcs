@@ -2663,3 +2663,74 @@ def test_submodule_preflight_fetches_unadvertised_commit(
     else:
         assert run(["git", "rev-parse", "HEAD"], cwd=child).strip() == desired
         assert (child / "build").read_text() == "upstream\n"
+
+
+def test_update_repo_and_create_worktree_stream_fetch_progress(
+    tmp_path: pathlib.Path,
+    mocker: MockerFixture,
+    git_commit_envvars: GitCommitEnvVars,
+) -> None:
+    """``update_repo`` and ``create_worktree`` stream ``fetch --progress``."""
+    remote = tmp_path / "remote"
+    run(["git", "init", "-b", "main", str(remote)], env=git_commit_envvars)
+    (remote / "seed.txt").write_text("seed\n" * 20, encoding="utf-8")
+    run(["git", "add", "seed.txt"], cwd=remote)
+    run(["git", "commit", "-m", "seed"], cwd=remote, env=git_commit_envvars)
+
+    checkout = tmp_path / "checkout"
+    plain = GitSync(url=remote.as_uri(), path=checkout)
+    plain.obtain()
+
+    (remote / "plain.txt").write_text("plain\n" * 20, encoding="utf-8")
+    run(["git", "add", "plain.txt"], cwd=remote)
+    run(["git", "commit", "-m", "plain update"], cwd=remote, env=git_commit_envvars)
+
+    plain_fetch = mocker.spy(plain.cmd, "fetch")
+    plain_result = plain.update_repo()
+    assert plain_result.ok, plain_result.errors
+    assert plain_fetch.call_args is not None
+    assert plain_fetch.call_args.kwargs.get("progress") is None
+    assert not plain_fetch.call_args.kwargs.get("log_in_real_time", False)
+
+    (remote / "streamed.txt").write_text("streamed\n" * 40, encoding="utf-8")
+    run(["git", "add", "streamed.txt"], cwd=remote)
+    run(["git", "commit", "-m", "streamed update"], cwd=remote, env=git_commit_envvars)
+
+    update_chunks: list[str] = []
+    tracked = GitSync(
+        url=remote.as_uri(),
+        path=checkout,
+        progress_callback=lambda output, timestamp: update_chunks.append(output),
+    )
+    tracked_fetch = mocker.spy(tracked.cmd, "fetch")
+    update_result = tracked.update_repo()
+
+    assert update_result.ok, update_result.errors
+    assert tracked_fetch.call_args is not None
+    assert tracked_fetch.call_args.kwargs.get("progress") is True
+    assert tracked_fetch.call_args.kwargs.get("log_in_real_time") is True
+    assert any("objects" in chunk.lower() or "%" in chunk for chunk in update_chunks)
+
+    run(["git", "checkout", "-b", "feature-wt"], cwd=remote)
+    (remote / "wt.txt").write_text("worktree\n" * 40, encoding="utf-8")
+    run(["git", "add", "wt.txt"], cwd=remote)
+    run(["git", "commit", "-m", "worktree commit"], cwd=remote, env=git_commit_envvars)
+    run(["git", "checkout", "main"], cwd=remote)
+
+    wt_chunks: list[str] = []
+    wt_sync = GitSync(
+        url=remote.as_uri(),
+        path=checkout,
+        progress_callback=lambda output, timestamp: wt_chunks.append(output),
+    )
+    wt_fetch = mocker.spy(wt_sync.cmd, "fetch")
+    wt_result = wt_sync.create_worktree(
+        tmp_path / "linked-wt",
+        target=SyncTarget(branch="feature-wt"),
+    )
+
+    assert wt_result.ok, wt_result.errors
+    assert wt_fetch.call_args is not None
+    assert wt_fetch.call_args.kwargs.get("progress") is True
+    assert wt_fetch.call_args.kwargs.get("log_in_real_time") is True
+    assert any("objects" in chunk.lower() or "%" in chunk for chunk in wt_chunks)

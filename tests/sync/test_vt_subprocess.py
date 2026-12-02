@@ -19,7 +19,10 @@ import typing as t
 import pytest
 
 if t.TYPE_CHECKING:
-    from libvt.pytest_plugin import PtyFactory
+    import datetime
+
+    from libvt.pytest_plugin import PtyFactory, TerminalFactory
+    from libvt.terminal import Terminal
 
 pytestmark = [
     pytest.mark.skipif(
@@ -245,3 +248,107 @@ def test_git_run_caller_terminal_prompt_override_reaches_pty(
         screen_text = asyncio.run(_exercise())
 
     assert "Username for" in screen_text
+
+
+def test_run_utf8_boundary_progress_overwrites_in_vt_terminal(
+    vt_factory: TerminalFactory,
+) -> None:
+    r"""128-byte UTF-8 split ``\r`` progress overwrites cleanly in ``libvt``."""
+    from libvt import Terminal
+
+    from libvcs._internal.run import run
+
+    frame_1 = b"step 1: " + b"a" * 68 + b"\r"
+    frame_2_prefix = b"step 2: " + b"b" * 42
+    assert len(frame_1) + len(frame_2_prefix) == 127
+    frame_2 = frame_2_prefix + "…日本 progress 50%\r".encode()
+    frame_3 = ("…日本 progress 100%" + " " * 57 + "\r\n").encode()
+    payload = frame_1 + frame_2 + frame_3
+
+    chunks: list[str] = []
+    run(
+        [sys.executable, "-c", f"import os; os.write(2, {payload!r})"],
+        callback=lambda output, timestamp: chunks.append(output),
+    )
+
+    joined = "".join(chunks)
+    assert "…日本 progress 50%\r" in joined
+    assert "\\xe2" not in joined
+    assert "\ufffd" not in joined
+
+    term_lnm = Terminal(rows=6, cols=80, newline_mode=True)
+    term_sm20 = vt_factory(rows=6, cols=80)
+    term_sm20.feed(b"\x1b[20h")
+    for chunk in chunks:
+        encoded = chunk.encode("utf-8")
+        term_lnm.feed(encoded)
+        term_sm20.feed(encoded)
+
+    assert term_lnm.lines[0].rstrip() == "…日本 progress 100%"
+    assert all(line == "" for line in term_lnm.lines[1:])
+    assert term_sm20.lines == term_lnm.lines
+
+
+def test_git_clone_color_ui_always_progress_renders_in_vt_terminal(
+    tmp_path: pathlib.Path,
+    vt_terminal: Terminal,
+) -> None:
+    """Real ``git -c color.ui=always clone --progress`` renders cleanly in ``libvt``."""
+    from libvcs.cmd.git import Git
+
+    remote = tmp_path / "remote"
+    subprocess.run(
+        ["git", "init", "-b", "main", str(remote)],
+        check=True,
+        capture_output=True,
+    )
+    for idx in range(4):
+        (remote / f"file_{idx}.txt").write_text(
+            f"payload {idx}\n" * 40, encoding="utf-8"
+        )
+        subprocess.run(["git", "-C", str(remote), "add", f"file_{idx}.txt"], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(remote),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                f"commit {idx}",
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    clone_root = tmp_path / "clones"
+    clone_root.mkdir()
+    prefix_bytes = len(f"Cloning into '{clone_root}/".encode())
+    pad = "p" * max(1, 127 - prefix_bytes)
+    dest = clone_root / f"{pad}…日本-clone"
+
+    vt_terminal.resize(rows=12, cols=160)
+    vt_terminal.feed(b"\x1b[20h")
+    chunks: list[str] = []
+
+    def _on_progress(output: str, timestamp: datetime.datetime) -> None:
+        del timestamp
+        chunks.append(output)
+        vt_terminal.feed(output.encode("utf-8"))
+
+    Git(path=dest, progress_callback=_on_progress).clone(
+        url=remote.as_uri(),
+        progress=True,
+        config={"color.ui": "always"},
+        log_in_real_time=True,
+        check_returncode=True,
+    )
+
+    joined = "".join(chunks)
+    assert "\\xe2" not in joined
+    assert "\ufffd" not in joined
+    assert "…日本-clone" in vt_terminal.lines[0]
+    assert any("100%" in line and "done." in line for line in vt_terminal.lines)

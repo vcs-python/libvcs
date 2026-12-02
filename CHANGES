@@ -20,6 +20,28 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### Non-interactive Git prompts and ANSI-free list parsers (#568)
+
+{meth}`~libvcs.cmd.git.Git.run` defaults `GIT_TERMINAL_PROMPT=0` unless
+`GIT_TERMINAL_PROMPT` is already set in `env` or the process environment, so
+unauthenticated HTTPS remotes fail immediately instead of prompting on a
+controlling terminal. {meth}`~libvcs.cmd.git.GitBranchManager.ls`,
+{meth}`~libvcs.cmd.git.GitReflogManager.ls`, and
+{meth}`~libvcs.cmd.git.GitStashManager.ls` pass `--no-color` so `color.ui`
+settings do not inject ANSI escape sequences into parsed fields.
+
+#### Multi-byte UTF-8 progress decoding and `GitSync` fetch streaming (#569)
+
+Subprocess `stderr` streaming decodes multi-byte UTF-8 sequences incrementally
+across pipe reads instead of escaping split code points, while still replacing
+invalid byte sequences via `backslashreplace`.
+{meth}`~libvcs.sync.git.GitSync.update_repo` and
+{meth}`~libvcs.sync.git.GitSync.create_worktree` now stream `git fetch
+--progress` output when `progress_callback` is configured, and
+{meth}`~libvcs.cmd.git.Git.fetch` forwards `log_in_real_time`.
+
 ## libvcs 0.48.0 (2026-11-29)
 
 libvcs 0.48.0 parses Git version and build metadata into typed models, renames
