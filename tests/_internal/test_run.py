@@ -374,3 +374,46 @@ def test_run_timeout_handles_early_stderr_close_without_hanging() -> None:
     # An upper bound that's loose enough not to flake but tight enough to
     # catch a regression where the EOF unregister is undone.
     assert elapsed < 5.0, f"early-stderr-close path took too long: {elapsed:.2f}s"
+
+
+def test_run_callback_reassembles_utf8_across_read_boundary() -> None:
+    """Multi-byte UTF-8 characters split across 128-byte stderr reads stay intact."""
+    payload = (
+        b"a" * 127
+        + "…日本 progress 50%\r".encode()
+        + b"b" * 127
+        + "…日本 progress 100%\r\n".encode()
+    )
+    chunks: list[str] = []
+
+    run(
+        [sys.executable, "-c", f"import os; os.write(2, {payload!r})"],
+        callback=lambda output, timestamp: chunks.append(output),
+    )
+
+    joined = "".join(chunks)
+    assert "…日本 progress 50%\r" in joined
+    assert "…日本 progress 100%\r\n" in joined
+    assert "\\xe2" not in joined
+    assert "\ufffd" not in joined
+
+
+@pytest.mark.parametrize("close_early", [False, True])
+def test_run_callback_replaces_invalid_and_truncated_stderr_bytes(
+    close_early: bool,
+) -> None:
+    """Invalid and EOF-truncated stderr bytes flush via ``backslashreplace``."""
+    payload = b"bad:\xff\xfe\ntrunc:\xe2\x80"
+    script = f"import os, time; os.write(2, {payload!r})"
+    if close_early:
+        script += "; os.close(2); time.sleep(0.15)"
+    chunks: list[str] = []
+
+    run(
+        [sys.executable, "-c", script],
+        callback=lambda output, timestamp: chunks.append(output),
+    )
+
+    joined = "".join(chunks)
+    assert "bad:\\xff\\xfe\n" in joined
+    assert "trunc:\\xe2\\x80" in joined

@@ -600,8 +600,10 @@ class Git:
         no_show_forced_updates: bool | None = None,
         negotiate_only: bool | None = None,
         _filter: GitFilterInput | None = None,
-        # libvcs special behavior
+        # Pass-through to run
         config: Mapping[str, GitConfigValue] | None = None,
+        log_in_real_time: bool = False,
+        # libvcs special behavior
         check_returncode: bool | None = None,
         **kwargs: t.Any,
     ) -> str:
@@ -726,6 +728,7 @@ class Git:
             ["fetch", *local_flags, "--", *required_flags],
             config=config,
             check_returncode=check_returncode,
+            log_in_real_time=log_in_real_time,
         )
 
     def rebase(

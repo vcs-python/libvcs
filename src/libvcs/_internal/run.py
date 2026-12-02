@@ -10,6 +10,7 @@ This is an internal API not covered by versioning policy.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import datetime
 import logging
@@ -37,6 +38,19 @@ def console_to_str(s: bytes) -> str:
         return s.decode("utf_8", errors="backslashreplace")
     except AttributeError:  # for tests, #13
         return str(s)
+
+
+def _make_stderr_decoder(encoding: str | None) -> codecs.IncrementalDecoder:
+    """Build an incremental stderr decoder with ``backslashreplace`` fallback."""
+    enc = encoding or console_encoding or "utf-8"
+    try:
+        codec_name = codecs.lookup(enc).name
+    except LookupError:
+        codec_name = "utf-8"
+    if encoding is None and codec_name == "ascii":
+        codec_name = "utf-8"
+    decoder_cls = codecs.getincrementaldecoder(codec_name)
+    return decoder_cls(errors="backslashreplace")
 
 
 if t.TYPE_CHECKING:
@@ -282,6 +296,7 @@ def run(
             timeout=timeout,
             callback=callback,
             cmd=_stringify_command(normalized_args),
+            encoding=encoding,
         )
     except BaseException:
         try:
@@ -338,6 +353,7 @@ def _wait_with_deadline(
     timeout: float | None,
     callback: ProgressCallbackProtocol | None,
     cmd: str | list[str],
+    encoding: str | None = None,
 ) -> tuple[int, bytes | None, bytes | None]:
     """Drain child pipes while waiting, enforcing an optional wall-clock deadline.
 
@@ -374,6 +390,11 @@ def _wait_with_deadline(
     buffers: dict[t.IO[bytes], list[bytes]] = {}
     registered: set[t.IO[bytes]] = set()
     fds_to_restore: list[int] = []
+    stderr_decoder = (
+        _make_stderr_decoder(encoding)
+        if callback is not None and callable(callback)
+        else None
+    )
 
     for stream in (proc.stdout, proc.stderr):
         if stream is None:
@@ -402,13 +423,15 @@ def _wait_with_deadline(
                     trailing = _drain_stream(stream)
                     if trailing:
                         buffers[stream].append(trailing)
-                        if (
-                            stream is proc.stderr
-                            and callback is not None
-                            and callable(callback)
-                        ):
+                    if (
+                        stream is proc.stderr
+                        and stderr_decoder is not None
+                        and callback is not None
+                    ):
+                        decoded_tail = stderr_decoder.decode(trailing, final=True)
+                        if decoded_tail:
                             callback(
-                                output=console_to_str(trailing),
+                                output=decoded_tail,
                                 timestamp=datetime.datetime.now(tz=datetime.UTC),
                             )
                 break
@@ -465,17 +488,30 @@ def _wait_with_deadline(
                     # it so the loop doesn't spin on an always-readable fd.
                     sel.unregister(stream)
                     registered.discard(stream)
+                    if (
+                        stream is proc.stderr
+                        and stderr_decoder is not None
+                        and callback is not None
+                    ):
+                        flushed = stderr_decoder.decode(b"", final=True)
+                        if flushed:
+                            callback(
+                                output=flushed,
+                                timestamp=datetime.datetime.now(tz=datetime.UTC),
+                            )
                     continue
                 buffers[stream].append(chunk)
                 if (
                     stream is proc.stderr
+                    and stderr_decoder is not None
                     and callback is not None
-                    and callable(callback)
                 ):
-                    callback(
-                        output=console_to_str(chunk),
-                        timestamp=datetime.datetime.now(tz=datetime.UTC),
-                    )
+                    decoded = stderr_decoder.decode(chunk, final=False)
+                    if decoded:
+                        callback(
+                            output=decoded,
+                            timestamp=datetime.datetime.now(tz=datetime.UTC),
+                        )
     finally:
         # Restore blocking mode so any subsequent read by the caller behaves
         # as expected; ignore failures (fd already closed, Windows pipe).
