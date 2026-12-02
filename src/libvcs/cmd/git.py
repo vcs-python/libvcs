@@ -34,6 +34,34 @@ from libvcs.cmd.git_filter import (
 _CMD = StrOrBytesPath | Sequence[StrOrBytesPath]
 GitConfigValue: t.TypeAlias = bool | int | float | StrPath
 
+_CONTROLLING_TTY_CACHE: tuple[int, bool] | None = None
+
+
+def _has_controlling_tty() -> bool:
+    """Return ``True`` when this process owns a controlling terminal.
+
+    On POSIX, Git's ``git_terminal_prompt()`` opens ``/dev/tty`` directly; when
+    no controlling terminal is attached, ``open("/dev/tty", O_RDWR)`` fails
+    immediately with ``ENXIO``, so ``subprocess.Popen`` can keep ``env=None``
+    and avoid copying and encoding ``os.environ`` on every invocation.
+    """
+    global _CONTROLLING_TTY_CACHE
+    if sys.platform == "win32":
+        return True
+    pid = os.getpid()
+    if _CONTROLLING_TTY_CACHE is not None and _CONTROLLING_TTY_CACHE[0] == pid:
+        return _CONTROLLING_TTY_CACHE[1]
+    try:
+        fd = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        has_tty = False
+    else:
+        os.close(fd)
+        has_tty = True
+    _CONTROLLING_TTY_CACHE = (pid, has_tty)
+    return has_tty
+
+
 if sys.platform != "win32":
 
     def _is_bytes_env(
@@ -45,8 +73,10 @@ if sys.platform != "win32":
 def _default_git_env(env: _ENV | None) -> _ENV | None:
     """Default ``GIT_TERMINAL_PROMPT=0`` unless already set by caller or host."""
     if env is None:
-        if "GIT_TERMINAL_PROMPT" in os.environ:
+        if "GIT_TERMINAL_PROMPT" in os.environ or not _has_controlling_tty():
             return None
+        if sys.platform != "win32":
+            return {**os.environb, b"GIT_TERMINAL_PROMPT": b"0"}
         return {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     prompt_default = os.environ.get("GIT_TERMINAL_PROMPT", "0")
     if sys.platform == "win32":
