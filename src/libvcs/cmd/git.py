@@ -8,11 +8,13 @@ import pathlib
 import re
 import shlex
 import string
+import sys
 import typing as t
 from collections.abc import Mapping, Sequence
 
 from libvcs._internal.query_list import QueryList
 from libvcs._internal.run import (
+    _ENV,
     ProgressCallbackProtocol,
     _normalize_command_args,
     reject_option_like,
@@ -31,6 +33,35 @@ from libvcs.cmd.git_filter import (
 
 _CMD = StrOrBytesPath | Sequence[StrOrBytesPath]
 GitConfigValue: t.TypeAlias = bool | int | float | StrPath
+
+if sys.platform != "win32":
+
+    def _is_bytes_env(
+        env: Mapping[bytes, StrOrBytesPath] | Mapping[str, StrOrBytesPath],
+    ) -> t.TypeGuard[Mapping[bytes, StrOrBytesPath]]:
+        return bool(env) and all(isinstance(key, bytes) for key in env)
+
+
+def _default_git_env(env: _ENV | None) -> _ENV | None:
+    """Default ``GIT_TERMINAL_PROMPT=0`` unless already set by caller or host."""
+    if env is None:
+        if "GIT_TERMINAL_PROMPT" in os.environ:
+            return None
+        return {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    prompt_default = os.environ.get("GIT_TERMINAL_PROMPT", "0")
+    if sys.platform == "win32":
+        if "GIT_TERMINAL_PROMPT" in env:
+            return env
+        return {**env, "GIT_TERMINAL_PROMPT": prompt_default}
+    if _is_bytes_env(env):
+        if b"GIT_TERMINAL_PROMPT" in env:
+            return env
+        return {**env, b"GIT_TERMINAL_PROMPT": os.fsencode(prompt_default)}
+    str_env = {os.fsdecode(key): value for key, value in env.items()}
+    if "GIT_TERMINAL_PROMPT" in str_env:
+        return env
+    str_env["GIT_TERMINAL_PROMPT"] = prompt_default
+    return str_env
 
 
 def _filter_flags(
@@ -310,6 +341,10 @@ class Git:
 
         if "cwd" not in kwargs:
             kwargs["cwd"] = self.path if cwd is None else cwd
+
+        resolved_env = _default_git_env(kwargs.get("env"))
+        if resolved_env is not None:
+            kwargs["env"] = resolved_env
 
         #
         # Print-and-exit
@@ -5489,7 +5524,7 @@ class GitStashManager:
         >>> GitStashManager(path=example_git_repo.path)._ls()
         []
         """
-        result = self.run("list")
+        result = self.run("list", local_flags=["--no-color"])
         if not result:
             return []
         return result.splitlines()
@@ -6069,7 +6104,7 @@ class GitBranchManager:
         >>> '* master' in branches or 'master' in str(branches)
         True
         """
-        flags = ["--list"]
+        flags = ["--list", "--no-color"]
         if local_flags:
             flags.extend(local_flags)
         return self.run(local_flags=flags).splitlines()
@@ -8426,7 +8461,7 @@ class GitReflogManager:
         >>> len(entries) > 0
         True
         """
-        local_flags: list[str] = []
+        local_flags: list[str] = ["--no-color"]
 
         if number is not None:
             local_flags.extend(["-n", str(number)])

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import subprocess
+import sys
 import time
 import typing as t
 
@@ -3101,3 +3103,143 @@ def test_build_options_invalid_format(
         git_cmd.build_options()
 
     assert "Unexpected git version output format" in str(excinfo.value)
+
+
+def test_git_run_disables_terminal_prompt_by_default(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``Git.run`` defaults ``GIT_TERMINAL_PROMPT=0`` unless caller-supplied."""
+    monkeypatch.delenv("GIT_TERMINAL_PROMPT", raising=False)
+    repo = git.Git(path=tmp_path)
+    probe = (
+        f"!{sys.executable} -c "
+        "\"import os; print(os.environ.get('GIT_TERMINAL_PROMPT', 'MISSING'))\""
+    )
+
+    default_out = repo.run(
+        ["probe"],
+        config={"alias.probe": probe},
+        trim=True,
+    )
+    assert default_out == "0"
+
+    custom_env = {**os.environ, "LIBVCS_TEST_MARKER": "present"}
+    custom_env.pop("GIT_TERMINAL_PROMPT", None)
+    merged_out = repo.run(
+        ["probe"],
+        config={
+            "alias.probe": (
+                f'!{sys.executable} -c "import os; print('
+                "os.environ.get('GIT_TERMINAL_PROMPT'), "
+                "os.environ.get('LIBVCS_TEST_MARKER'))\""
+            ),
+        },
+        env=custom_env,
+        trim=True,
+    )
+    assert merged_out == "0 present"
+
+    explicit_out = repo.run(
+        ["probe"],
+        config={"alias.probe": probe},
+        env={**custom_env, "GIT_TERMINAL_PROMPT": "1"},
+        trim=True,
+    )
+    assert explicit_out == "1"
+
+    if sys.platform != "win32":
+        bytes_env = {os.fsencode(k): os.fsencode(v) for k, v in custom_env.items()}
+        bytes_default = repo.run(
+            ["probe"],
+            config={"alias.probe": probe},
+            env=bytes_env,
+            trim=True,
+        )
+        assert bytes_default == "0"
+
+        bytes_explicit = repo.run(
+            ["probe"],
+            config={"alias.probe": probe},
+            env={**bytes_env, b"GIT_TERMINAL_PROMPT": b"1"},
+            trim=True,
+        )
+        assert bytes_explicit == "1"
+
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+    ambient_out = repo.run(
+        ["probe"],
+        config={"alias.probe": probe},
+        trim=True,
+    )
+    assert ambient_out == "1"
+
+
+def test_git_parsers_strip_ansi_when_color_ui_always(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+) -> None:
+    """Branch, reflog, and stash parsers suppress SGR under ``color.ui=always``."""
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home_dir / ".config"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+
+    repo_dir = tmp_path / "repo"
+    subprocess.run(
+        ["git", "init", "-b", "main", str(repo_dir)],
+        check=True,
+        capture_output=True,
+    )
+    repo = git.Git(path=repo_dir)
+    for key in ("color.ui", "color.branch", "color.status", "color.diff"):
+        repo.run(["config", key, "always"], check_returncode=True)
+    repo.run(["config", "user.name", "Test User"], check_returncode=True)
+    repo.run(["config", "user.email", "test@example.com"], check_returncode=True)
+
+    tracked = repo_dir / "tracked.txt"
+    tracked.write_text("initial\n", encoding="utf-8")
+    repo.run(["add", "tracked.txt"], check_returncode=True)
+    repo.run(["commit", "-m", "initial commit"], check_returncode=True)
+    repo.branches.create(branch="feature/color-check")
+
+    tracked.write_text("modified\n", encoding="utf-8")
+    repo.stashes.push(message="saved work")
+
+    stash_spy = mocker.spy(repo.stashes, "run")
+
+    branches = repo.branches.ls()
+    verbose_branches = repo.branches.ls(verbose=True)
+    main_branch = repo.branches.get(branch_name="main")
+    feature_branch = repo.branches.get(branch_name="feature/color-check")
+    reflog_entries = repo.reflog.ls()
+    stashes = repo.stashes.ls()
+
+    assert {b.branch_name for b in branches} == {"main", "feature/color-check"}
+    assert {b.branch_name for b in verbose_branches} == {"main", "feature/color-check"}
+    assert main_branch is not None
+    assert main_branch.branch_name == "main"
+    assert feature_branch is not None
+    assert feature_branch.branch_name == "feature/color-check"
+
+    assert len(reflog_entries) >= 1
+    for entry in reflog_entries:
+        assert "\x1b" not in entry.sha
+        assert re.fullmatch(r"[0-9a-f]+", entry.sha)
+        assert "\x1b" not in entry.refspec
+        assert "\x1b" not in entry.action
+        assert "\x1b" not in entry.message
+
+    assert len(stashes) == 1
+    assert stashes[0].index == 0
+    assert stashes[0].branch == "main"
+    assert "saved work" in stashes[0].message
+    assert "\x1b" not in (stashes[0].branch or "")
+    assert "\x1b" not in stashes[0].message
+    assert stash_spy.call_args is not None
+    assert "--no-color" in (stash_spy.call_args.kwargs.get("local_flags") or [])
