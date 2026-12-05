@@ -31,12 +31,12 @@ Do not `BLOCK` against `<base>:REVIEW.md`'s prior owner row when a pull request 
 - **Boundary-blind URL regexes**: Test positive and negative boundary inputs on `libvcs.url` rules (scheme spoofing, ports, credentials, SCP colons, Unicode paths, and control characters).
 - **Silent partial multi-step state or data loss**: Multi-step sync, remote-update, and `preservation.py` / `svn_preservation.py` backup-and-restore flows must preserve uncommitted work and surface partial state clearly if step `N` fails mid-flight.
 - **Runtime dependencies or import-time side effects**: Keep `dependencies = []` in `pyproject.toml`, and never configure logging handlers or spawn VCS binaries at module import.
-- **Unpinned VCS tool workarounds**: Track version-specific `git`, `hg`, or `svn` quirks in `.github/workarounds.toml` (`issue_only = true` with `reason_no_lock` and an upstream issue URL) verified by `scripts/check_workarounds.py`.
+- **Unpinned VCS tool workarounds**: Track version-specific `git`, `hg`, or `svn` quirks in `.github/workarounds.toml` (`issue_only = true` with `reason_no_lock` and an upstream issue URL) verified by the shared `check-workarounds` action in CI.
 
 ## 2. Regression baseline and decision
 
 1. For bug fixes and behavioral changes, reproduce the failure on `<base>` (or on `<pre_fix_head>` when fixing a defect introduced earlier in the same open pull request) through the public `libvcs.url`, `libvcs.cmd`, or `libvcs.sync` API.
-2. Verify the production-only revert check fails the new test inside the real owner call (for behavioral changes), then run `uv run ruff check .`, `uv run ruff format . --check`, `uv run ty check`, `uv run pytest`, and `PYTHONDONTWRITEBYTECODE=1 uv run python -B scripts/check_workarounds.py`.
+2. Verify the production-only revert check fails the new test inside the real owner call (for behavioral changes), then run `uv run ruff check .`, `uv run ruff format . --check`, `uv run ty check`, `uv run pytest`, and the shared `libtmux/.github/actions/check-workarounds` action, which CI runs.
 3. Emit `BLOCK` or `NO FINDINGS` (plus optional non-blocking `NOTE` items). Before emitting `BLOCK` on placement, weigh any boundary-adapter or ownership-transfer counter-case and state a concrete test, command, or code observation that would prove the finding wrong.
 
 ## 3. Verdict

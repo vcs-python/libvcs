@@ -53,7 +53,7 @@ jobs:
           uv run ruff check --select ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206 src/libvcs/_vendor/*.py
 
       - name: Check declared workarounds
-        run: PYTHONDONTWRITEBYTECODE=1 uv run python -B scripts/check_workarounds.py
+        uses: libtmux/.github/actions/check-workarounds@22703e1b8ee1c176ca72d9ffc9520f2ca0ce3a85 # main
 
       - name: Print python versions
         run: |
