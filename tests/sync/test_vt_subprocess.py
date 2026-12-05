@@ -9,10 +9,10 @@ import http.server
 import importlib.util
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import typing as t
@@ -67,7 +67,22 @@ class _BasicAuth401Handler(http.server.BaseHTTPRequestHandler):
 @contextlib.contextmanager
 def _unauthorized_git_http_server() -> collections.abc.Generator[str, None, None]:
     """Run a loopback HTTP server challenging every request with ``401``."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BasicAuth401Handler)
+    held: list[http.server.ThreadingHTTPServer] = []
+    server: http.server.ThreadingHTTPServer | None = None
+    try:
+        for _ in range(16):
+            candidate = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), _BasicAuth401Handler
+            )
+            if candidate.server_address[1] >= 10_000:
+                server = candidate
+                break
+            held.append(candidate)
+        if server is None:
+            server = held.pop()
+    finally:
+        for unused in held:
+            unused.server_close()
     thread = threading.Thread(
         target=server.serve_forever,
         kwargs={"poll_interval": 0.05},
@@ -399,7 +414,6 @@ def test_git_tty_401_error_screen_snapshot(
         capture_output=True,
     )
 
-    clone_dest = tmp_path / "clone-dest"
     child_script = textwrap.dedent(
         """\
         import sys
@@ -430,7 +444,16 @@ def test_git_tty_401_error_screen_snapshot(
         """
     )
 
-    with _unauthorized_git_http_server() as auth_url:
+    short_parent = pathlib.Path("/tmp")
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="lv-",
+            dir=short_parent if short_parent.is_dir() else None,
+        ) as clone_root_str,
+        _unauthorized_git_http_server() as auth_url,
+    ):
+        clone_root = pathlib.Path(clone_root_str).resolve()
+        clone_dest = clone_root / "clone-dest"
 
         async def _exercise() -> tuple[Snapshot, int, bool]:
             async with vt_pty(
@@ -454,9 +477,9 @@ def test_git_tty_401_error_screen_snapshot(
 
         snap, returncode, reached_eof = asyncio.run(_exercise())
 
-    scrubbers = [
-        (r"127\.0\.0\.1:\d+", "127.0.0.1:<PORT>"),
-        (re.escape(str(tmp_path)), "<TMP>"),
+    scrubbers: list[tuple[str | pathlib.Path, str]] = [
+        (r"127\.0\.0\.1:\d+", "127.0.0.1:<PRT>"),
+        (clone_root, "<TMP>"),
     ]
     unwrapped_text = "".join(
         snap[idx].text + ("" if snap[idx].wrapped else "\n") for idx in range(snap.rows)
