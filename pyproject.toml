@@ -6,7 +6,6 @@ requires-python = ">=3.11,<4.0"
 authors = [
   {name = "Tony Narlock", email = "tony@git-pull.com"}
 ]
-homepage = "http://github.com/vcs-python/libvcs/"
 license = { text = "MIT" }
 keywords = [
   "libvcs",
@@ -53,10 +52,11 @@ readme = "README.md"
 dependencies = []
 
 [project.urls]
-"Bug Tracker" = "https://github.com/vcs-python/libvcs/issues"
+Homepage = "https://libvcs.git-pull.com"
 Documentation = "https://libvcs.git-pull.com"
 Repository = "https://github.com/vcs-python/libvcs"
-Changes = "https://github.com/vcs-python/libvcs/blob/master/CHANGES"
+Changelog = "https://libvcs.git-pull.com/history.html"
+Issues = "https://github.com/vcs-python/libvcs/issues"
 
 [dependency-groups]
 dev = [
