@@ -444,6 +444,7 @@ def test_git_tty_401_error_screen_snapshot(
         """
     )
 
+    diagnostic = "terminal prompts disabled"
     short_parent = pathlib.Path("/tmp")
     with (
         tempfile.TemporaryDirectory(
@@ -471,6 +472,8 @@ def test_git_tty_401_error_screen_snapshot(
                 env=child_env,
                 tty_mode="cooked",
             ) as pty:
+                diagnostic_snapshot = await pty.wait_for(diagnostic, timeout=3.0)
+                assert diagnostic not in diagnostic_snapshot.text
                 snap = await pty.wait_for(lambda _s: pty.eof, timeout=3.0)
                 rc = await asyncio.wait_for(pty.process.wait(), timeout=1.0)
                 return snap, rc, pty.eof
@@ -481,13 +484,11 @@ def test_git_tty_401_error_screen_snapshot(
         (r"127\.0\.0\.1:\d+", "127.0.0.1:<PRT>"),
         (clone_root, "<TMP>"),
     ]
-    unwrapped_text = "".join(
-        snap[idx].text + ("" if snap[idx].wrapped else "\n") for idx in range(snap.rows)
-    )
+    unwrapped_text = snap.unwrapped_text
     assert reached_eof is True
     assert returncode == 0, unwrapped_text
     assert snap.cursor.visible is True
-    assert "terminal prompts disabled" in unwrapped_text
+    assert diagnostic in unwrapped_text
     assert not any(
         line.startswith("Username for ") for line in unwrapped_text.splitlines()
     )
