@@ -22,8 +22,9 @@ import pytest
 if t.TYPE_CHECKING:
     import datetime
 
-    from libvt.pytest_plugin import PtyFactory, TerminalFactory
-    from libvt.terminal import Snapshot, Terminal
+    from libvt.contrib.pytest import PtyFactory, TerminalFactory
+    from libvt.frame import Frame
+    from libvt.terminal import Terminal
     from syrupy.assertion import SnapshotAssertion
 
 _HAS_VT_SYRUPY = (
@@ -276,7 +277,7 @@ def test_run_utf8_boundary_progress_overwrites_in_vt_terminal(
     vt_factory: TerminalFactory,
 ) -> None:
     r"""128-byte UTF-8 split ``\r`` progress overwrites cleanly in ``libvt``."""
-    from libvt import Terminal
+    from libvt import Config, Terminal
 
     from libvcs._internal.run import run
 
@@ -298,7 +299,7 @@ def test_run_utf8_boundary_progress_overwrites_in_vt_terminal(
     assert "\\xe2" not in joined
     assert "\ufffd" not in joined
 
-    term_lnm = Terminal(rows=6, cols=80, newline_mode=True)
+    term_lnm = Terminal(rows=6, cols=80, config=Config(newline_mode=True))
     term_sm20 = vt_factory(rows=6, cols=80)
     term_sm20.feed(b"\x1b[20h")
     for chunk in chunks:
@@ -306,9 +307,10 @@ def test_run_utf8_boundary_progress_overwrites_in_vt_terminal(
         term_lnm.feed(encoded)
         term_sm20.feed(encoded)
 
-    assert term_lnm.lines[0].rstrip() == "…日本 progress 100%"
-    assert all(line == "" for line in term_lnm.lines[1:])
-    assert term_sm20.lines == term_lnm.lines
+    lnm_lines = term_lnm.frame.lines
+    assert lnm_lines[0].rstrip() == "…日本 progress 100%"
+    assert all(line == "" for line in lnm_lines[1:])
+    assert term_sm20.frame.lines == lnm_lines
 
 
 def test_git_clone_color_ui_always_progress_renders_in_vt_terminal(
@@ -372,8 +374,9 @@ def test_git_clone_color_ui_always_progress_renders_in_vt_terminal(
     joined = "".join(chunks)
     assert "\\xe2" not in joined
     assert "\ufffd" not in joined
-    assert "…日本-clone" in vt_terminal.lines[0]
-    assert any("100%" in line and "done." in line for line in vt_terminal.lines)
+    vt_frame = vt_terminal.frame
+    assert "…日本-clone" in vt_frame.lines[0]
+    assert any("100%" in line and "done." in line for line in vt_frame.lines)
 
 
 def test_git_tty_401_error_screen_snapshot(
@@ -455,7 +458,7 @@ def test_git_tty_401_error_screen_snapshot(
         clone_root = pathlib.Path(clone_root_str).resolve()
         clone_dest = clone_root / "clone-dest"
 
-        async def _exercise() -> tuple[Snapshot, int, bool]:
+        async def _exercise() -> tuple[Frame, int, bool]:
             async with vt_pty(
                 [
                     sys.executable,
@@ -486,7 +489,7 @@ def test_git_tty_401_error_screen_snapshot(
     )
     assert reached_eof is True
     assert returncode == 0, unwrapped_text
-    assert snap.cursor.visible is True
+    assert snap.cursor is not None and snap.cursor.visible is True
     assert "terminal prompts disabled" in unwrapped_text
     assert not any(
         line.startswith("Username for ") for line in unwrapped_text.splitlines()
@@ -578,9 +581,10 @@ def test_git_clone_and_update_progress_transition_snapshot(
         progress_callback=_feed_live,
     ).update_repo()
     assert sync_result.ok is True
-    assert "done." in live_term.text
-    assert "From " in live_term.text
-    assert "\x1b" not in live_term.text
+    live_frame = live_term.frame
+    assert "done." in live_frame.text
+    assert "From " in live_frame.text
+    assert "\x1b" not in live_frame.text
 
     status_sgr = Git(path=dest).run(
         ["status", "--short", "--branch"],
@@ -599,14 +603,14 @@ def test_git_clone_and_update_progress_transition_snapshot(
     term.feed(b"remote: \x1b[1;32mEnumerating objects: 4, done.\x1b[m\n")
     term.feed(b"Receiving objects:  25% (1/4)\r")
     term.feed(b"Receiving objects:  50% (2/4)\r")
-    mid_progress = term.snapshot()
+    mid_progress = term.frame
 
     term.feed(b"Receiving objects: 100% (4/4), done.\r\n")
     term.feed(b"fetch --progress:\n")
     term.feed(b"Receiving objects:  50% (1/2)\r")
     term.feed(b"Receiving objects: 100% (2/2), done.\r\n")
     term.feed(f"{status_sgr.rstrip()}\n{log_sgr.rstrip()}\n".encode())
-    done_progress = term.snapshot()
+    done_progress = term.frame
 
     assert {
         "mid_progress": vt_screen(mid_progress),
