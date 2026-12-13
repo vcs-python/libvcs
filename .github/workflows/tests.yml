@@ -71,6 +71,335 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  vt-native:
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.15"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            run_suite: "true"
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            run_suite: "true"
+          - name: macos-arm64
+            runner: macos-latest
+            run_suite: "true"
+          - name: windows-amd64
+            runner: windows-latest
+            run_suite: "false"
+          - name: windows-arm64
+            runner: windows-11-arm
+            run_suite: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.15
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Verify native wheel, benchmark, and run VT tests
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          RUN_SUITE: ${{ matrix.run_suite }}
+          REQUIRE_SUITE_NATIVE_CALLS: "true"
+          VT_TESTS: tests/sync/test_vt_subprocess.py
+        run: |
+          uv run --no-sync python - <<'PY'
+          from __future__ import annotations
+
+          import json
+          import os
+          import pathlib
+          import shlex
+          import subprocess
+          import sys
+
+          EXPECTED_VERSION = "0.0.1a9"
+          MATRIX_NAME = os.environ["MATRIX_NAME"]
+          RUN_SUITE = os.environ.get("RUN_SUITE", "false").lower() == "true"
+          REQUIRE_SUITE_NATIVE_CALLS = (
+              os.environ.get("REQUIRE_SUITE_NATIVE_CALLS", "true").lower() == "true"
+          )
+          VT_TESTS = shlex.split(os.environ.get("VT_TESTS", "tests/sync/test_vt_subprocess.py"))
+
+
+          def run_child(impl: str, code: str) -> tuple[dict[str, object], str, str]:
+              env = os.environ.copy()
+              env["LIBVT_IMPLEMENTATION"] = impl
+              proc = subprocess.run(
+                  [sys.executable, "-c", code],
+                  env=env,
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  print(proc.stdout, file=sys.stdout)
+                  print(proc.stderr, file=sys.stderr)
+                  raise RuntimeError(
+                      f"Subprocess failed for impl={impl} with code {proc.returncode}"
+                  )
+              for line in reversed(proc.stdout.splitlines()):
+                  if line.startswith("RESULT_JSON: "):
+                      return json.loads(line[len("RESULT_JSON: ") :]), proc.stdout, proc.stderr
+              print(proc.stdout, file=sys.stdout)
+              print(proc.stderr, file=sys.stderr)
+              raise RuntimeError(f"Missing RESULT_JSON for impl={impl}")
+
+
+          VERIFY_CODE = f"""
+          import json, os, sys, libvt
+          from libvt.contrib import accelerator
+
+          assert libvt.__version__ == {EXPECTED_VERSION!r}, libvt.__version__
+          assert "libvt._vtengine" not in sys.modules
+          t = libvt.Terminal(rows=4, cols=20)
+          t.feed(b"\\x1b[32mok\\x1b[0m")
+          st = accelerator.status()
+          c = accelerator.counters()
+          loaded_mod = sys.modules.get("libvt._vtengine")
+          loaded_lib = getattr(loaded_mod, "__file__", None) or st.library
+          expected_impl = os.environ["LIBVT_IMPLEMENTATION"]
+          if expected_impl == "native":
+              assert st.active is True, st
+              assert st.library and "_vtengine" in st.library, st
+              assert c.get("native_calls", 0) > 0, c
+          else:
+              assert st.active is False, st
+          print("RESULT_JSON:", json.dumps({{
+              "version": libvt.__version__,
+              "executable": sys.executable,
+              "libvt_file": libvt.__file__,
+              "requested": st.requested,
+              "active": st.active,
+              "reason": st.reason,
+              "library": os.path.basename(loaded_lib) if loaded_lib else None,
+              "library_path": loaded_lib,
+              "counters": c,
+              "native_calls": c.get("native_calls", 0),
+              "bytes_applied": c.get("bytes_applied", 0),
+          }}))
+          """
+
+          BENCH_CODE = """
+          import json, statistics, time, libvt
+          from libvt.contrib import accelerator
+
+          scroll_payload = "".join(
+              f"line {i:05d} " + ("x" * 64) + "\\r\\n" for i in range(2000)
+          ).encode()
+          scroll_chunks = [
+              scroll_payload[i : i + 4096] for i in range(0, len(scroll_payload), 4096)
+          ]
+          full_frames = [
+              b"".join(
+                  f"\\x1b[{r};1H".encode() + (chr(65 + ((f + r) % 26)) * 80).encode()
+                  for r in range(1, 25)
+              )
+              for f in range(40)
+          ]
+          styled_frames = [
+              b"".join(
+                  f"\\x1b[{r};1H\\x1b[38;5;{(f + r) % 256}m".encode()
+                  + (chr(65 + ((f + r) % 26)) * 80).encode()
+                  + b"\\x1b[0m"
+                  for r in range(1, 25)
+              )
+              for f in range(40)
+          ]
+
+          def bench(chunks):
+              rounds = []
+              # warmup
+              t = libvt.Terminal(rows=24, cols=80)
+              for ch in chunks:
+                  t.feed(ch)
+              for _ in range(5):
+                  t = libvt.Terminal(rows=24, cols=80)
+                  t0 = time.perf_counter()
+                  for ch in chunks:
+                      t.feed(ch)
+                  rounds.append((time.perf_counter() - t0) * 1000.0)
+              return statistics.median(rounds)
+
+          res = {
+              "ascii_scroll_ms": round(bench(scroll_chunks), 3),
+              "full_redraw_ms": round(bench(full_frames), 3),
+              "styled_redraw_ms": round(bench(styled_frames), 3),
+              "active": accelerator.status().active,
+          }
+          print("RESULT_JSON:", json.dumps(res))
+          """
+
+          SUITE_CODE = f"""
+          import json, sys, time, libvt, pytest
+          from libvt.contrib import accelerator
+
+          t0 = time.perf_counter()
+          c0 = time.process_time()
+          rc = pytest.main([{", ".join(repr(p) for p in VT_TESTS)}, "-q"])
+          wall = time.perf_counter() - t0
+          py_cpu = time.process_time() - c0
+          st = accelerator.status()
+          c = accelerator.counters()
+          loaded_mod = sys.modules.get("libvt._vtengine")
+          loaded_lib = getattr(loaded_mod, "__file__", None) or st.library
+          print("RESULT_JSON:", json.dumps({{
+              "returncode": rc,
+              "wall_s": round(wall, 3),
+              "py_cpu_s": round(py_cpu, 3),
+              "executable": sys.executable,
+              "libvt_file": libvt.__file__,
+              "active": st.active,
+              "reason": st.reason,
+              "library": loaded_lib,
+              "counters": c,
+              "native_calls": c.get("native_calls", 0),
+              "bytes_applied": c.get("bytes_applied", 0),
+              "refusals": c.get("refusals", 0),
+          }}))
+          """
+
+          native_verify, _, _ = run_child("native", VERIFY_CODE)
+          python_verify, _, _ = run_child("python", VERIFY_CODE)
+          for impl, v in (("native", native_verify), ("python", python_verify)):
+              print(
+                  f"::debug::verify[{impl}] executable={v['executable']} "
+                  f"libvt_file={v['libvt_file']} library={v['library_path']} "
+                  f"active={v['active']} reason={v['reason']} "
+                  f"counters={json.dumps(v['counters'], sort_keys=True)}"
+              )
+
+          native_bench, _, _ = run_child("native", BENCH_CODE)
+          python_bench, _, _ = run_child("python", BENCH_CODE)
+
+          suite_results: dict[str, dict[str, object]] | None = None
+          suite_outputs: dict[str, tuple[str, str]] = {}
+          suite_errors: list[str] = []
+          if RUN_SUITE:
+              warmup_env = os.environ.copy()
+              warmup_env["LIBVT_IMPLEMENTATION"] = "python"
+              warmup = subprocess.run(
+                  [
+                      "uv",
+                      "run",
+                      "--no-sync",
+                      "pytest",
+                      "--collect-only",
+                      "--snapshot-warn-unused",
+                      "-q",
+                      *VT_TESTS,
+                  ],
+                  env=warmup_env,
+                  capture_output=True,
+                  text=True,
+              )
+              print(f"::debug::warmup[python] returncode={warmup.returncode}")
+              if warmup.returncode != 0:
+                  print(warmup.stdout, file=sys.stdout)
+                  print(warmup.stderr, file=sys.stderr)
+                  raise RuntimeError(f"Warmup collect-only failed with code {warmup.returncode}")
+
+              py_suite, py_out, py_err = run_child("python", SUITE_CODE)
+              nat_suite, nat_out, nat_err = run_child("native", SUITE_CODE)
+              suite_results = {"python": py_suite, "native": nat_suite}
+              suite_outputs = {"python": (py_out, py_err), "native": (nat_out, nat_err)}
+
+              for impl in ("python", "native"):
+                  sr = suite_results[impl]
+                  print(
+                      f"::debug::suite[{impl}] executable={sr['executable']} "
+                      f"libvt_file={sr['libvt_file']} library={sr['library']} "
+                      f"active={sr['active']} wall_s={sr['wall_s']} py_cpu_s={sr['py_cpu_s']} "
+                      f"counters={json.dumps(sr['counters'], sort_keys=True)}"
+                  )
+                  if sr["returncode"] != 0:
+                      suite_errors.append(f"{impl} pytest exited with {sr['returncode']}")
+              if py_suite["active"] is not False:
+                  suite_errors.append(f"python suite expected active=False, got {py_suite['active']}")
+              if nat_suite["active"] is not True:
+                  suite_errors.append(f"native suite expected active=True, got {nat_suite['active']}")
+              if REQUIRE_SUITE_NATIVE_CALLS and int(nat_suite["native_calls"]) <= 0:
+                  suite_errors.append(
+                      f"native suite expected native_calls > 0, got {nat_suite['native_calls']}"
+                  )
+
+          cases = [
+              ("ascii_scroll (2k x 80, 4 KiB)", "ascii_scroll_ms"),
+              ("full_redraw (40 x 24 x 80)", "full_redraw_ms"),
+              ("styled_redraw (40 x 24 x 80)", "styled_redraw_ms"),
+          ]
+          lines = [
+              f"### `vt-native` ({MATRIX_NAME})",
+              "",
+              f"- Wheel: `libvt=={native_verify['version']}` (`{native_verify['library']}`)",
+              f"- Native status: `active={native_verify['active']}`, `reason={native_verify['reason']}`",
+              f"- Python status: `active={python_verify['active']}`, `reason={python_verify['reason']}`",
+              "",
+              "| Benchmark | Native (ms) | Python (ms) | Speedup |",
+              "| --- | ---: | ---: | ---: |",
+          ]
+          speedups: dict[str, float] = {}
+          for label, key in cases:
+              nat_ms = float(native_bench[key])
+              py_ms = float(python_bench[key])
+              speedup = round(py_ms / nat_ms, 2) if nat_ms > 0 else 0.0
+              speedups[key] = speedup
+              lines.append(f"| {label} | {nat_ms:.3f} | {py_ms:.3f} | {speedup:.2f}x |")
+
+          if suite_results is not None:
+              ps = suite_results["python"]
+              ns = suite_results["native"]
+              lines.extend([
+                  "",
+                  "| VT Suite | Return | Wall (s) | Py CPU (s) | Active | Native Calls | Bytes Applied | Refusals |",
+                  "| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |",
+                  f"| python | {ps['returncode']} | {ps['wall_s']:.3f} | {ps['py_cpu_s']:.3f} | {ps['active']} | {ps['native_calls']} | {ps['bytes_applied']} | {ps['refusals']} |",
+                  f"| native | {ns['returncode']} | {ns['wall_s']:.3f} | {ns['py_cpu_s']:.3f} | {ns['active']} | {ns['native_calls']} | {ns['bytes_applied']} | {ns['refusals']} |",
+              ])
+
+          summary_md = "\n".join(lines) + "\n"
+          payload = {
+              "matrix": MATRIX_NAME,
+              "verify": {"native": native_verify, "python": python_verify},
+              "benchmark": {
+                  "native": native_bench,
+                  "python": python_bench,
+                  "speedup": speedups,
+              },
+              "suite": suite_results,
+          }
+          print("BENCHMARK_JSON:", json.dumps(payload))
+          print()
+          print(summary_md)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with pathlib.Path(summary_path).open("a", encoding="utf-8") as fh:
+                  fh.write(summary_md)
+
+          if suite_errors:
+              for impl, (out, err) in suite_outputs.items():
+                  print(f"=== {impl} stdout ===", file=sys.stdout)
+                  print(out, file=sys.stdout)
+                  if err:
+                      print(f"=== {impl} stderr ===", file=sys.stderr)
+                      print(err, file=sys.stderr)
+              raise RuntimeError("; ".join(suite_errors))
+          PY
+
   benchmarks:
     runs-on: ubuntu-24.04
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
