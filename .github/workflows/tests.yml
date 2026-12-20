@@ -161,7 +161,7 @@ jobs:
 
 
           VERIFY_CODE = f"""
-          import json, os, sys, libvt
+          import dataclasses, json, os, sys, libvt
           from libvt.contrib import accelerator
 
           assert libvt.__version__ == {EXPECTED_VERSION!r}, libvt.__version__
@@ -169,7 +169,7 @@ jobs:
           t = libvt.Terminal(rows=4, cols=20)
           t.feed(b"\\x1b[32mok\\x1b[0m")
           st = accelerator.status()
-          c = accelerator.counters()
+          c = dataclasses.asdict(accelerator.counters())
           loaded_mod = sys.modules.get("libvt._vtengine")
           loaded_lib = getattr(loaded_mod, "__file__", None) or st.library
           expected_impl = os.environ["LIBVT_IMPLEMENTATION"]
@@ -245,7 +245,7 @@ jobs:
           """
 
           SUITE_CODE = f"""
-          import json, sys, time, libvt, pytest
+          import dataclasses, json, sys, time, libvt, pytest
           from libvt.contrib import accelerator
 
           t0 = time.perf_counter()
@@ -254,7 +254,7 @@ jobs:
           wall = time.perf_counter() - t0
           py_cpu = time.process_time() - c0
           st = accelerator.status()
-          c = accelerator.counters()
+          c = dataclasses.asdict(accelerator.counters())
           loaded_mod = sys.modules.get("libvt._vtengine")
           loaded_lib = getattr(loaded_mod, "__file__", None) or st.library
           print("RESULT_JSON:", json.dumps({{
