@@ -990,14 +990,27 @@ class GitSync(BaseSync):
                     step = "set-remotes"
                     self.set_remotes(overwrite=True)
                 step = "fetch"
-                self.cmd.fetch(
-                    all_remotes=True,
-                    prune=True,
-                    config={"http.sslVerify": False}
-                    if not self.options.tls_verify
-                    else None,
-                    check_returncode=True,
-                )
+                if self.progress_callback is not None:
+                    self.cmd.progress_callback = self.progress_callback
+                    self.cmd.fetch(
+                        all_remotes=True,
+                        prune=True,
+                        progress=True,
+                        config={"http.sslVerify": False}
+                        if not self.options.tls_verify
+                        else None,
+                        log_in_real_time=True,
+                        check_returncode=True,
+                    )
+                else:
+                    self.cmd.fetch(
+                        all_remotes=True,
+                        prune=True,
+                        config={"http.sslVerify": False}
+                        if not self.options.tls_verify
+                        else None,
+                        check_returncode=True,
+                    )
                 step = "target"
                 resolved = self.resolve_target(target)
                 args = ["worktree", "add"]
@@ -1122,14 +1135,27 @@ class GitSync(BaseSync):
                     step = "set-remotes"
                     self.set_remotes(overwrite=True)
                 step = "fetch"
-                self.cmd.fetch(
-                    all_remotes=True,
-                    prune=True,
-                    config={"http.sslVerify": False}
-                    if not self.options.tls_verify
-                    else None,
-                    check_returncode=True,
-                )
+                if self.progress_callback is not None:
+                    self.cmd.progress_callback = self.progress_callback
+                    self.cmd.fetch(
+                        all_remotes=True,
+                        prune=True,
+                        progress=True,
+                        config={"http.sslVerify": False}
+                        if not self.options.tls_verify
+                        else None,
+                        log_in_real_time=True,
+                        check_returncode=True,
+                    )
+                else:
+                    self.cmd.fetch(
+                        all_remotes=True,
+                        prune=True,
+                        config={"http.sslVerify": False}
+                        if not self.options.tls_verify
+                        else None,
+                        check_returncode=True,
+                    )
                 step = "target"
                 resolved = self.resolve_target(target)
                 if detach and resolved.follows:

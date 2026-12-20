@@ -1,0 +1,158 @@
+# serializer version: 1
+# name: test_git_clone_and_update_progress_transition_snapshot
+  libvt-amber/1 [5,[[["diff"],47],[["done_progress"],32],[["mid_progress"],17]]]
+  dict({
+    'diff': '<terminal frame>',
+    'done_progress': '<terminal frame>',
+    'mid_progress': '<terminal frame>',
+  })
+  cursor: 2,0 block visible -> 7,0 block visible
+  row 2 cols 19..36: ' 50% (2/4)       ' -> '100% (4/4), done.'
+  row 3 cols 0..17: '                 ' -> 'fetch --progress:'
+  row 4 cols 0..36: '                                    ' -> 'Receiving objects: 100% (2/2), done.'
+  row 5 cols 0..21: '                     ' -> '## main...origin/main'
+  row 6 cols 0..62: '                                                              ' -> '8f1daf9 (HEAD -> main, origin/main, origin/HEAD) second commit'
+  styles: (none) -> r5[3..7]: fg=green, r5[10..21]: fg=red, r6[0..9]: fg=yellow (+8 more)
+    │Cloning into 'repo'...                                                          │
+    │remote: Enumerating objects: 4, done.                                           │
+  - │Receiving objects:  50% (2/4)                                                   │
+  + │Receiving objects: 100% (4/4), done.                                            │
+    │                   ^^    ^   ^ ^^^^^                                            │
+  - │                                                                                │
+  + │fetch --progress:                                                               │
+    │^^^^^ ^^^^^^^^^^^                                                               │
+  - │                                                                                │
+  + │Receiving objects: 100% (2/2), done.                                            │
+    │^^^^^^^^^ ^^^^^^^^ ^^^^ ^^^^^^ ^^^^^                                            │
+  - │                                                                                │
+  + │## main...origin/main                                                           │
+    │^^ ^^^^^^^^^^^^^^^^^^                                                           │
+  - │                                                                                │
+  + │8f1daf9 (HEAD -> main, origin/main, origin/HEAD) second commit                  │
+    │^^^^^^^ ^^^^^ ^^ ^^^^^ ^^^^^^^^^^^^ ^^^^^^^^^^^^ ^^^^^^ ^^^^^^                  │
+    │                                                                                │
+    │                                                                                │
+    row 1 used=37 written=37
+    style 1,8:37 fg=ansi:green bg=default bold
+  - row 2 used=29 written=29
+  - cursor 2,0 block visible
+  + row 2 used=36 written=36
+  + row 3 used=17 written=17
+  + row 4 used=36 written=36
+  + row 5 used=21 written=21
+  + style 5,3:7 fg=ansi:green bg=default
+  + style 5,10:21 fg=ansi:red bg=default
+  + row 6 used=62 written=62
+  + style 6,0:9 fg=ansi:yellow bg=default
+  + style 6,9:13 fg=ansi:cyan bg=default bold
+  + style 6,13:17 fg=ansi:yellow bg=default
+  + style 6,17:21 fg=ansi:green bg=default bold
+  + style 6,21:23 fg=ansi:yellow bg=default
+  + style 6,23:34 fg=ansi:red bg=default bold
+  + style 6,34:36 fg=ansi:yellow bg=default
+  + style 6,36:47 fg=ansi:red bg=default bold
+  + style 6,47:48 fg=ansi:yellow bg=default
+  + cursor 7,0 block visible
+  libvt-frame 2 9x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │Cloning into 'repo'...                                                          │
+  │remote: Enumerating objects: 4, done.                                           │
+  │Receiving objects: 100% (4/4), done.                                            │
+  │fetch --progress:                                                               │
+  │Receiving objects: 100% (2/2), done.                                            │
+  │## main...origin/main                                                           │
+  │8f1daf9 (HEAD -> main, origin/main, origin/HEAD) second commit                  │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=22 written=22
+  row 1 used=37 written=37
+  style 1,8:37 fg=ansi:green bg=default bold
+  row 2 used=36 written=36
+  row 3 used=17 written=17
+  row 4 used=36 written=36
+  row 5 used=21 written=21
+  style 5,3:7 fg=ansi:green bg=default
+  style 5,10:21 fg=ansi:red bg=default
+  row 6 used=62 written=62
+  style 6,0:9 fg=ansi:yellow bg=default
+  style 6,9:13 fg=ansi:cyan bg=default bold
+  style 6,13:17 fg=ansi:yellow bg=default
+  style 6,17:21 fg=ansi:green bg=default bold
+  style 6,21:23 fg=ansi:yellow bg=default
+  style 6,23:34 fg=ansi:red bg=default bold
+  style 6,34:36 fg=ansi:yellow bg=default
+  style 6,36:47 fg=ansi:red bg=default bold
+  style 6,47:48 fg=ansi:yellow bg=default
+  cursor 7,0 block visible
+  libvt-frame 2 9x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │Cloning into 'repo'...                                                          │
+  │remote: Enumerating objects: 4, done.                                           │
+  │Receiving objects:  50% (2/4)                                                   │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=22 written=22
+  row 1 used=37 written=37
+  style 1,8:37 fg=ansi:green bg=default bold
+  row 2 used=29 written=29
+  cursor 2,0 block visible
+# ---
+# name: test_git_tty_401_error_screen_snapshot
+  libvt-frame 2 12x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │[obtain] rc=128                                                                 │
+  │Cloning into '<TMP>/clone-dest'...                                              │
+  │fatal: could not read Username for 'http://127.0.0.1:<PRT>': terminal prompts di│↪
+  │sabled                                                                          │
+  │[update:fetch] ok=False                                                         │
+  │Command failed with code 128: git fetch --all --prune --                        │
+  │fatal: could not read Username for 'http://127.0.0.1:<PRT>': terminal prompts di│↪
+  │sabled                                                                          │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=15 written=15
+  style 0,0:8 fg=ansi:red bg=default bold
+  row 1 used=34 written=34
+  row 2 used=80 written=80
+  row 3 used=6 written=6
+  row 4 used=23 written=23
+  style 4,0:14 fg=ansi:yellow bg=default bold
+  row 5 used=56 written=56
+  row 6 used=80 written=80
+  row 7 used=6 written=6
+  cursor 8,0 block visible
+# ---
+# name: test_run_utf8_cjk_progress_and_backslashreplace_snapshot
+  libvt-frame 2 4x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │✓ …日本 synced 100%                                                             │
+  │error: …日本 bad=\xff\xfe eof=\xe2\x80                                          │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  cell 0,3 width=2 role=wide
+  cell 0,4 width=0 role=continuation
+  cell 0,5 width=2 role=wide
+  cell 0,6 width=0 role=continuation
+  row 0 used=72 written=72
+  style 0,0:1 fg=ansi:green bg=default bold
+  style 0,8:19 fg=ansi:cyan bg=default
+  cell 1,8 width=2 role=wide
+  cell 1,9 width=0 role=continuation
+  cell 1,10 width=2 role=wide
+  cell 1,11 width=0 role=continuation
+  row 1 used=38 written=38
+  style 1,0:6 fg=ansi:red bg=default bold
+  style 1,17:25 fg=ansi:yellow bg=default
+  style 1,30:38 fg=ansi:magenta bg=default
+  cursor 1,0 block visible
+# ---
