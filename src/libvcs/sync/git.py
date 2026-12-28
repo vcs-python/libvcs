@@ -661,7 +661,28 @@ class GitSync(BaseSync):
                 msg = f"native Git activity prevents synchronization: {name}"
                 raise ValueError(msg)
 
-    def _precondition(self) -> tuple[str, ...]:
+    def _ignored_directories(self) -> set[pathlib.Path]:
+        """Return the ignored directories that hold no tracked file."""
+        entries = self._read_git(
+            [
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "--directory",
+                "-z",
+            ]
+        ).split("\0")
+        return {self.path / entry for entry in entries if entry.endswith("/")}
+
+    def _precondition(self, *, discard: bool = False) -> tuple[str, ...]:
+        """Refuse a checkout that an update could damage, and return its dirty paths.
+
+        Another checkout inside this one is safe in an ignored directory. Git leaves
+        it alone there, and ``_ignored_collisions`` checks what a target adds. This
+        does not hold when *discard* resets a dirty checkout: an ignore rule that is
+        not committed is lost, and ``git clean`` then removes what it covered.
+        """
         self._native_precondition()
         dirty = self._dirty_paths()
         tracked = self._read_git(["ls-files", "--stage", "-z"])
@@ -673,9 +694,10 @@ class GitSync(BaseSync):
         if submodules and dirty:
             msg = "dirty submodule scope cannot be preserved"
             raise ValueError(msg)
+        ignored = set() if dirty and discard else self._ignored_directories()
         for directory, dirs, files in os.walk(self.path, followlinks=False):
             current = pathlib.Path(directory)
-            if current in submodules:
+            if current in submodules or current in ignored:
                 dirs[:] = []
                 continue
             if current != self.path and any(
@@ -772,9 +794,10 @@ class GitSync(BaseSync):
         # A build directory can hold 100,000s of files, so each is looked up once.
         written = set(filter(None, changed))
         obstructed = {parent for name in written for parent in _with_parents(name)}
-        for path in filter(None, ignored):
+        for entry in filter(None, ignored):
+            path = entry.rstrip("/")  # another checkout ends in a slash
             if path in obstructed or not written.isdisjoint(_with_parents(path)):
-                msg = f"ignored path obstructs target: {path}"
+                msg = f"ignored path obstructs target: {entry}"
                 raise ValueError(msg)
 
     def _owned_stash(self, token: RecoveryToken, record: preservation.Record) -> str:
@@ -1104,7 +1127,7 @@ class GitSync(BaseSync):
                 refused = self._retained_refusal(store)
                 if refused is not None:
                     return refused
-                dirty = self._precondition()
+                dirty = self._precondition(discard=policy.dirty == "discard")
                 original = self.get_position()
                 step = "target"
                 # Existing keep/warn checkouts inspect metadata without fetching.

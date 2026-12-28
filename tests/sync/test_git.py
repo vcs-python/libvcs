@@ -2271,6 +2271,94 @@ def test_preservation_native_preconditions(git_repo: GitSync, busy: str) -> None
     assert result.recovery is None
 
 
+def _add_inner_checkout(git_repo: GitSync, metadata: str = ".git") -> pathlib.Path:
+    """Put another checkout in ``build/inner``, and return a file of its work."""
+    inner = git_repo.path / "build" / "inner"
+    if metadata == ".git":
+        run(["git", "init", str(inner)])
+    else:
+        (inner / metadata).mkdir(parents=True)
+        (inner / metadata / "requires").write_text("store\n")
+    work = inner / "work.txt"
+    work.write_text("mine\n")
+    return work
+
+
+@pytest.mark.parametrize("dirty", ["abort", "preserve"])
+@pytest.mark.parametrize("metadata", [".git", ".hg"])
+def test_ignored_inner_checkout_does_not_block(
+    git_repo: GitSync, metadata: str, dirty: t.Literal["abort", "preserve"]
+) -> None:
+    """Agents and build tools keep checkouts in folders that Git ignores."""
+    base = _preservation_update(git_repo)
+    # A stash puts an uncommitted rule aside, which must not expose the checkout.
+    local = git_repo.path / ".gitignore"
+    rules = git_repo.path / ".git" / "info" / "exclude"
+    (rules if dirty == "abort" else local).write_text("build/\n")
+    work = _add_inner_checkout(git_repo, metadata)
+
+    result = git_repo.update_repo(policy=SyncPolicy(dirty=dirty))
+
+    assert result.ok, result.errors
+    assert git_repo.get_revision() != base
+    assert work.read_text() == "mine\n"
+    assert (work.parent / metadata).is_dir()
+    assert local.exists() is (dirty == "preserve")
+
+
+@pytest.mark.parametrize("path", ["build/inner/added.txt", "build"])
+def test_update_does_not_write_over_an_inner_checkout(
+    git_repo: GitSync, path: str
+) -> None:
+    """Git would add a file that a new revision tracks below an ignored checkout."""
+    base = _preservation_update(git_repo)
+    git_repo.run(["merge", "--ff-only", "@{upstream}"])
+    added = git_repo.path / path
+    added.parent.mkdir(parents=True, exist_ok=True)
+    added.write_text("theirs\n")
+    git_repo.run(["add", "."])
+    git_repo.run(["commit", "-m", "track a file in build"])
+    git_repo.run(["push", "origin", f"HEAD:preservation-{git_repo.path.name}"])
+    git_repo.run(["reset", "--hard", base])
+    (git_repo.path / ".git" / "info" / "exclude").write_text("build/\n")
+    work = _add_inner_checkout(git_repo)
+
+    result = git_repo.update_repo()
+
+    assert [error.message for error in result.errors] == [
+        "ignored path obstructs target: build/inner/"
+    ]
+    assert git_repo.get_revision() == base
+    assert work.read_text() == "mine\n"
+    assert not added.is_file()
+
+
+@pytest.mark.parametrize("reason", ["untracked", "tracked-file", "discard"])
+def test_inner_checkout_at_risk_blocks(git_repo: GitSync, reason: str) -> None:
+    """An update may touch an inner checkout that no lasting rule ignores."""
+    _preservation_update(git_repo)
+    policy = SyncPolicy()
+    if reason == "tracked-file":
+        tracked = git_repo.path / "build" / "inner" / "tracked.txt"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("tracked\n")
+        git_repo.run(["add", "."])
+        git_repo.run(["commit", "-m", "track a file in build"])
+        (git_repo.path / ".git" / "info" / "exclude").write_text("build/\n")
+    elif reason == "discard":
+        # The reset removes this rule, and the clean then removes the checkout.
+        (git_repo.path / ".gitignore").write_text("build/\n")
+        policy = SyncPolicy(dirty="discard")
+    work = _add_inner_checkout(git_repo, ".hg")
+
+    result = git_repo.update_repo(policy=policy)
+
+    assert [error.message for error in result.errors] == [
+        "nested repository prevents synchronization"
+    ]
+    assert work.read_text() == "mine\n"
+
+
 def test_preservation_rename_paths(git_repo: GitSync) -> None:
     """NUL status preserves both rename paths including whitespace and newlines."""
     original = git_repo.path / "old\nname"
