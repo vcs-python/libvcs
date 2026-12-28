@@ -33,7 +33,7 @@ from libvcs._internal import preservation
 from libvcs._internal.run import ProgressCallbackProtocol
 from libvcs._internal.subprocess import SubprocessCommand
 from libvcs._internal.types import StrPath
-from libvcs.cmd.git import Git
+from libvcs.cmd.git import Git, GitConfigValue
 from libvcs.cmd.git_filter import Auto, GitFilterInput, filter_specs
 from libvcs.sync.base import (
     BaseSync,
@@ -498,17 +498,8 @@ class GitSync(BaseSync):
             submodule_filter = None
 
         self.log.info("Initializing submodules.")
-        self.cmd.submodule.init(
-            log_in_real_time=True,
-        )
-        self.cmd.submodule.update(
-            init=True,
-            recursive=True,
-            depth=self.options.depth,
-            _filter=submodule_filter,
-            config=({"http.sslVerify": False} if not self.options.tls_verify else None),
-            log_in_real_time=True,
-        )
+        with contextlib.suppress(exc.CommandError):
+            self._update_submodules(_filter=submodule_filter, depth=self.options.depth)
 
         self.set_remotes(overwrite=True)
 
@@ -760,14 +751,58 @@ class GitSync(BaseSync):
 
     def _sync_submodules(self) -> None:
         self._guard_submodules(self._oid("HEAD"))
+        self._update_submodules(_filter=self.options.filter)
+
+    def _update_submodules(
+        self, *, _filter: GitFilterInput | None, depth: int | None = None
+    ) -> None:
+        """Update every submodule that has a URL, and raise if one of them failed."""
         self.cmd.submodule.update(
-            recursive=True,
             init=True,
-            _filter=self.options.filter,
-            config={"http.sslVerify": False} if not self.options.tls_verify else None,
+            recursive=True,
+            depth=depth,
+            _filter=_filter,
+            config=self._submodule_config(),
             log_in_real_time=True,
             check_returncode=True,
         )
+
+    def _submodules_with(self, field: str, *source: str) -> set[str]:
+        """Return the names of the submodules that have *field* configured."""
+        pattern = rf"^submodule\..*\.{field}$"
+        args = ["config", *source, "--null", "--name-only", "--get-regexp", pattern]
+        try:
+            keys = self._read_git(args).split("\0")
+        except exc.CommandError:
+            return set()
+        return {
+            key.removeprefix("submodule.").removesuffix(f".{field}")
+            for key in keys
+            if key
+        }
+
+    def _submodule_config(self) -> dict[str, GitConfigValue]:
+        """Return the configuration that makes Git pass over submodules without a URL.
+
+        Git refuses to update any submodule while one of them has no URL. With
+        ``submodule.active``, which ``git clone --recurse-submodules`` sets too, it
+        leaves out those that ``.gitmodules`` does not list. The ones that it lists
+        without a URL are turned off by name.
+        """
+        config: dict[str, GitConfigValue] = {}
+        if (self.path / ".gitmodules").exists():
+            listed = self._submodules_with("path", "--file", ".gitmodules")
+            without_url = listed - self._submodules_with("url", "--file", ".gitmodules")
+            if without_url:
+                without_url -= self._submodules_with("url")
+            config.update({f"submodule.{name}.active": False for name in without_url})
+        try:
+            self._read_git(["config", "--get", "submodule.active"])
+        except exc.CommandError:
+            config["submodule.active"] = "."
+        if not self.options.tls_verify:
+            config["http.sslVerify"] = False
+        return config
 
     def _ignored_collisions(
         self, original: WorkingCopyPosition, target: WorkingCopyPosition, *, dirty: bool

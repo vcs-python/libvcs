@@ -2751,3 +2751,91 @@ def test_submodule_preflight_fetches_unadvertised_commit(
     else:
         assert run(["git", "rev-parse", "HEAD"], cwd=child).strip() == desired
         assert (child / "build").read_text() == "upstream\n"
+
+
+class SubmoduleRemotes(t.NamedTuple):
+    """A repository with submodules, and what it needs to change."""
+
+    parent: pathlib.Path
+    first: pathlib.Path
+    second: pathlib.Path
+    commit: t.Callable[[pathlib.Path, str], None]
+
+
+@pytest.fixture
+def submodule_remotes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_commit_envvars: GitCommitEnvVars,
+) -> SubmoduleRemotes:
+    """Return a remote with the submodules ``first`` and ``second``."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+    def commit(path: pathlib.Path, text: str) -> None:
+        (path / "file").write_text(text)
+        run(["git", "add", "file"], cwd=path)
+        run(["git", "commit", "-m", text], cwd=path, env=git_commit_envvars)
+
+    parent, *children = (tmp_path / name for name in ("parent", "first", "second"))
+    for path in (*children, parent):
+        run(["git", "init", str(path)], env=git_commit_envvars)
+        commit(path, "one")
+    for child in children:
+        run(["git", "submodule", "add", str(child), child.name], cwd=parent)
+    commit(parent, "with submodules")
+    return SubmoduleRemotes(parent, *children, commit)
+
+
+def _add_gitlink(remote: pathlib.Path, name: str) -> None:
+    """Record a submodule that ``.gitmodules`` does not list."""
+    revision = run(["git", "rev-parse", "HEAD"], cwd=remote).strip()
+    entry = f"160000,{revision},{name}"
+    run(["git", "update-index", "--add", "--cacheinfo", entry], cwd=remote)
+
+
+@pytest.mark.parametrize("where", ["own", "in-a-submodule", "listed"])
+def test_submodule_without_a_url_is_left_out(
+    submodule_remotes: SubmoduleRemotes, tmp_path: pathlib.Path, where: str
+) -> None:
+    """A submodule that Git has no URL for does not hold back the others."""
+    parent, first, _, commit = submodule_remotes
+    nested = where == "in-a-submodule"
+    remote = first if nested else parent
+    _add_gitlink(remote, "a-lost-one")
+    if where == "listed":
+        key = "submodule.a-lost-one.path"
+        run(["git", "config", "--file", ".gitmodules", key, "a-lost-one"], cwd=remote)
+        run(["git", "add", ".gitmodules"], cwd=remote)
+    commit(remote, "gitlink")
+    if nested:
+        run(["git", "pull"], cwd=parent / "first")
+        run(["git", "add", "first"], cwd=parent)
+        commit(parent, "advance first")
+    repo = GitSync(url=str(parent), path=tmp_path / "checkout")
+    repo.obtain()
+    assert (repo.path / "first" / "file").is_file()
+    assert (repo.path / "second" / "file").read_text() == "one"
+
+    commit(parent, "new")
+    result = repo.update_repo()
+
+    assert result.ok, result.errors
+    assert (repo.path / "file").read_text() == "new"
+    lost = repo.path / "first" / "a-lost-one" if nested else repo.path / "a-lost-one"
+    assert list(lost.iterdir()) == []
+
+
+def test_submodules_that_the_user_selected_are_the_only_ones(
+    submodule_remotes: SubmoduleRemotes, tmp_path: pathlib.Path
+) -> None:
+    """``submodule.active`` in the configuration says which ones to have."""
+    checkout = tmp_path / "checkout"
+    run(["git", "clone", str(submodule_remotes.parent), str(checkout)])
+    repo = GitSync(url=str(submodule_remotes.parent), path=checkout)
+    repo.run(["config", "submodule.active", "second"])
+
+    assert repo.update_repo().ok
+
+    assert (checkout / "second" / "file").is_file()
+    assert list((checkout / "first").iterdir()) == []
