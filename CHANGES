@@ -20,15 +20,21 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+## libvcs 0.48.2 (2026-12-28)
+
+libvcs 0.48.2 updates Git repositories that have a broken submodule. Before, one
+submodule without a URL, or one that failed to download, blocked every later
+update of the repository around it. The API is unchanged.
+
 ### Fixes
 
-#### `GitSync` updates around a submodule that has no URL
+#### `GitSync` updates around a submodule that has no URL (#577)
 
 One submodule without a URL in `.gitmodules` made every
 {meth}`~libvcs.sync.git.GitSync.update_repo` fail, and kept the other submodules
 from being cloned. It is now left out. See {ref}`git-submodules`.
 
-#### `GitSync` recovers after a submodule fails to download
+#### `GitSync` recovers after a submodule fails to download (#577)
 
 If one submodule could not be downloaded, Git left the others empty, and
 {meth}`~libvcs.sync.git.GitSync.update_repo` then refused the checkout as one with
