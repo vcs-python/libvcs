@@ -56,8 +56,22 @@ protect ignored files that collide with the target.
 
 Offline recovery needs the retained local common object database. Missing
 objects in a partial clone cause recovery to fail without fetching. Keep that
-database until you release its tokens. Preservation rejects submodule scopes
-and independent nested repositories; clean recursive updates remain available.
+database until you release its tokens. Preservation rejects submodule scopes;
+clean recursive updates remain available.
+
+(git-nested-checkouts)=
+
+### A checkout inside another one
+
+`update_repo()` refuses a checkout that has another one inside it, which is not a
+submodule. It leaves an inner checkout alone in a directory that Git ignores, such
+as a linked worktree in `.claude/worktrees/`, or a dependency that a build tool
+cloned into `build/`. The update still stops in these cases:
+
+- The target tracks a path inside the inner checkout, or in place of it.
+- The ignored directory also holds a file that the outer checkout tracks.
+- The policy is `dirty="discard"`, and the checkout is dirty. The reset can drop
+  the rule that ignores the directory, and `git clean` could then empty it.
 
 ## Linked worktrees
 
