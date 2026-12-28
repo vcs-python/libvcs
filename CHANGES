@@ -20,20 +20,44 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+## libvcs 0.48.1 (2026-12-28)
+
+libvcs 0.48.1 updates Git repositories that hold other checkouts in ignored
+directories, where coding agents keep worktrees and build tools clone
+dependencies. Before, one such checkout blocked every update of the repository
+around it. Updates also stay fast next to large build directories. The API is
+unchanged.
+
 ### Fixes
 
-#### `GitSync` updates around checkouts in ignored directories
+#### `GitSync` updates around checkouts in ignored directories (#576)
 
 {meth}`~libvcs.sync.git.GitSync.update_repo` refused a repository with another
-checkout anywhere inside it. It now leaves one in a directory that Git ignores
-alone, such as a worktree in `.claude/worktrees/` or a dependency below `build/`.
-See {ref}`git-nested-checkouts` for the cases that still stop an update.
+checkout anywhere inside it. It now leaves one alone in a directory that Git
+ignores, such as a worktree in `.claude/worktrees/` or a dependency below
+`build/`. See {ref}`git-nested-checkouts` for the cases that still stop an update.
 
-#### `GitSync` checks large ignored directories quickly
+#### `GitSync` checks large ignored directories quickly (#576)
 
-Before an update, {meth}`~libvcs.sync.git.GitSync.update_repo` compares every ignored
-file with every changed one. With 378,000 files in a build directory and 1,000 changed
-files, that took close to a minute. It now takes less than a second.
+Before an update, {meth}`~libvcs.sync.git.GitSync.update_repo` compares the ignored
+files with the changed ones. With hundreds of thousands of files in a build
+directory, a large update could spend a minute on that. It now takes less than a second.
+
+#### PyPI links to the project's homepage (#574)
+
+The package metadata left out the homepage. PyPI now lists it with the other
+project links.
+
+### Development
+
+#### Review rules and a pull request template (#572)
+
+`REVIEW.md` names the module that owns each rule, and the contributor guide shows
+how to prove that a test fails without its change.
+
+#### Minimum `ruff>=0.17.8` (was `>=0.17.3`) (#575)
+
+Findings and formatting stay the same.
 
 ## libvcs 0.48.0 (2026-11-29)
 

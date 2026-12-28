@@ -524,7 +524,7 @@ wheels = [
 
 [[package]]
 name = "libvcs"
-version = "0.48.0"
+version = "0.48.1"
 source = { editable = "." }
 
 [package.dev-dependencies]
