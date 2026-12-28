@@ -20,6 +20,14 @@ $ uv add libvcs --prerelease allow
 _Notes on the upcoming release will go here._
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### `GitSync` checks large ignored directories quickly
+
+Before an update, {meth}`~libvcs.sync.git.GitSync.update_repo` compares every ignored
+file with every changed one. With 378,000 files in a build directory and 1,000 changed
+files, that took close to a minute. It now takes less than a second.
+
 ## libvcs 0.48.0 (2026-11-29)
 
 libvcs 0.48.0 parses Git version and build metadata into typed models, renames

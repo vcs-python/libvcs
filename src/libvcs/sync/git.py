@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import dataclasses
 import json
@@ -283,6 +284,17 @@ def convert_pip_url(pip_url: str) -> VCSLocation:
         url, rev = base_convert_pip_url(pip_url)
 
     return VCSLocation(url=url, rev=rev)
+
+
+def _with_parents(path: str) -> collections.abc.Iterator[str]:
+    """Yield a path as Git writes it, and then the directories above it.
+
+    >>> list(_with_parents("build/inner/work.txt"))
+    ['build/inner/work.txt', 'build/inner', 'build']
+    """
+    while path:
+        yield path
+        path = path.rpartition("/")[0]
 
 
 class GitSync(BaseSync):
@@ -757,16 +769,11 @@ class GitSync(BaseSync):
             changed += self._read_git(
                 ["ls-tree", "--name-only", "-r", "-z", original.revision]
             ).split("\0")
-        for path in ignored:
-            if path and any(
-                name
-                and (
-                    path == name
-                    or path.startswith(name + "/")
-                    or name.startswith(path + "/")
-                )
-                for name in changed
-            ):
+        # A build directory can hold 100,000s of files, so each is looked up once.
+        written = set(filter(None, changed))
+        obstructed = {parent for name in written for parent in _with_parents(name)}
+        for path in filter(None, ignored):
+            if path in obstructed or not written.isdisjoint(_with_parents(path)):
                 msg = f"ignored path obstructs target: {path}"
                 raise ValueError(msg)
 
