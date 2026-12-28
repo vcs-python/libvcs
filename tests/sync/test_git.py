@@ -2751,3 +2751,200 @@ def test_submodule_preflight_fetches_unadvertised_commit(
     else:
         assert run(["git", "rev-parse", "HEAD"], cwd=child).strip() == desired
         assert (child / "build").read_text() == "upstream\n"
+
+
+class SubmoduleRemotes(t.NamedTuple):
+    """A repository with submodules, and what it needs to change."""
+
+    parent: pathlib.Path
+    first: pathlib.Path
+    second: pathlib.Path
+    commit: t.Callable[[pathlib.Path, str], None]
+
+
+@pytest.fixture
+def submodule_remotes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_commit_envvars: GitCommitEnvVars,
+) -> SubmoduleRemotes:
+    """Return a remote with the submodules ``first`` and ``second``."""
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+    def commit(path: pathlib.Path, text: str) -> None:
+        (path / "file").write_text(text)
+        run(["git", "add", "file"], cwd=path)
+        run(["git", "commit", "-m", text], cwd=path, env=git_commit_envvars)
+
+    parent, *children = (tmp_path / name for name in ("parent", "first", "second"))
+    for path in (*children, parent):
+        run(["git", "init", str(path)], env=git_commit_envvars)
+        commit(path, "one")
+    for child in children:
+        run(["git", "submodule", "add", str(child), child.name], cwd=parent)
+    commit(parent, "with submodules")
+    return SubmoduleRemotes(parent, *children, commit)
+
+
+def _add_gitlink(remote: pathlib.Path, name: str) -> None:
+    """Record a submodule that ``.gitmodules`` does not list."""
+    revision = run(["git", "rev-parse", "HEAD"], cwd=remote).strip()
+    entry = f"160000,{revision},{name}"
+    run(["git", "update-index", "--add", "--cacheinfo", entry], cwd=remote)
+
+
+@pytest.mark.parametrize("where", ["own", "in-a-submodule", "listed"])
+def test_submodule_without_a_url_is_left_out(
+    submodule_remotes: SubmoduleRemotes, tmp_path: pathlib.Path, where: str
+) -> None:
+    """A submodule that Git has no URL for does not hold back the others."""
+    parent, first, _, commit = submodule_remotes
+    nested = where == "in-a-submodule"
+    remote = first if nested else parent
+    _add_gitlink(remote, "a-lost-one")
+    if where == "listed":
+        key = "submodule.a-lost-one.path"
+        run(["git", "config", "--file", ".gitmodules", key, "a-lost-one"], cwd=remote)
+        run(["git", "add", ".gitmodules"], cwd=remote)
+    commit(remote, "gitlink")
+    if nested:
+        run(["git", "pull"], cwd=parent / "first")
+        run(["git", "add", "first"], cwd=parent)
+        commit(parent, "advance first")
+    repo = GitSync(url=str(parent), path=tmp_path / "checkout")
+    repo.obtain()
+    assert (repo.path / "first" / "file").is_file()
+    assert (repo.path / "second" / "file").read_text() == "one"
+
+    commit(parent, "new")
+    result = repo.update_repo()
+
+    assert result.ok, result.errors
+    assert (repo.path / "file").read_text() == "new"
+    lost = repo.path / "first" / "a-lost-one" if nested else repo.path / "a-lost-one"
+    assert list(lost.iterdir()) == []
+
+
+def test_submodules_that_the_user_selected_are_the_only_ones(
+    submodule_remotes: SubmoduleRemotes, tmp_path: pathlib.Path
+) -> None:
+    """``submodule.active`` in the configuration says which ones to have."""
+    checkout = tmp_path / "checkout"
+    run(["git", "clone", str(submodule_remotes.parent), str(checkout)])
+    repo = GitSync(url=str(submodule_remotes.parent), path=checkout)
+    repo.run(["config", "submodule.active", "second"])
+
+    assert repo.update_repo().ok
+
+    assert (checkout / "second" / "file").is_file()
+    assert list((checkout / "first").iterdir()) == []
+
+
+@pytest.mark.parametrize("advance", [False, True], ids=["same", "new-commit"])
+@pytest.mark.parametrize("nested", [False, True], ids=["own", "in-a-submodule"])
+def test_update_checks_out_submodules_that_git_left_empty(
+    submodule_remotes: SubmoduleRemotes,
+    tmp_path: pathlib.Path,
+    nested: bool,
+    advance: bool,
+) -> None:
+    """Git downloads ``first``, and stops there if it cannot download ``second``."""
+    remote, _, second, commit = submodule_remotes
+    text = "with submodules"
+    where = pathlib.Path()
+    if nested:
+        outer = tmp_path / "outer"
+        run(["git", "init", str(outer)])
+        run(["git", "submodule", "add", str(remote), "inner"], cwd=outer)
+        text = "with a submodule"
+        commit(outer, text)
+        remote, where = outer, pathlib.Path("inner")
+    checkout = tmp_path / "checkout"
+    run(["git", "clone", str(remote), str(checkout)])
+    second.rename(tmp_path / "away")
+    update = ["git", "submodule", "update", "--init", "--recursive"]
+    run(update, cwd=checkout, check_returncode=False)
+    (tmp_path / "away").rename(second)
+    assert [path.name for path in (checkout / where / "first").iterdir()] == [".git"]
+    if advance:
+        text = "new"
+        commit(remote, text)
+    repo = GitSync(url=str(remote), path=checkout)
+    assert not repo.is_dirty()
+
+    result = repo.update_repo()
+
+    assert result.ok, result.errors
+    assert (checkout / "file").read_text() == text
+    for name in ("first", "second"):
+        assert (checkout / where / name / "file").read_text() == "one"
+    assert repo.run(["status", "--short"]) == ""
+
+
+@pytest.mark.parametrize("gone", ["repository", "commit"])
+def test_update_moves_on_while_a_submodule_is_gone(
+    submodule_remotes: SubmoduleRemotes, tmp_path: pathlib.Path, gone: str
+) -> None:
+    """The result has the error, and everything else is up to date."""
+    parent, first, second, commit = submodule_remotes
+    if gone == "commit":
+        entry = f"160000,{'12' * 20},second"
+        run(["git", "update-index", "--cacheinfo", entry], cwd=parent)
+        commit(parent, "no such commit")
+    else:
+        second.rename(tmp_path / "away")
+    repo = GitSync(url=str(parent), path=tmp_path / "checkout")
+    repo.obtain()
+
+    assert (repo.path / "first" / "file").read_text() == "one"
+    for text in ("two", "three"):
+        commit(first, text)
+        run(["git", "pull"], cwd=parent / "first")
+        run(["git", "add", "first"], cwd=parent)
+        commit(parent, text)
+        result = repo.update_repo()
+        [error] = result.errors
+        assert (error.step, result.update_state) == ("submodule-update", "completed")
+        assert "submodule update" in error.message
+        for name in (".", "first"):
+            assert (repo.path / name / "file").read_text() == text
+        assert repo.run(["status", "--short"]) == ""
+
+    run(["git", "rm", "--cached", "second"], cwd=parent)
+    commit(parent, "without second")
+    for _ in range(2):
+        result = repo.update_repo()
+        assert result.ok, result.errors
+
+
+@pytest.mark.parametrize("change", ["file", "edit", "commit", "delete"])
+def test_submodule_with_changes_still_stops_an_update(
+    submodule_remotes: SubmoduleRemotes,
+    tmp_path: pathlib.Path,
+    git_commit_envvars: GitCommitEnvVars,
+    change: str,
+) -> None:
+    """Only a submodule that Git left empty is taken for an unfinished one."""
+    parent, _, _, commit = submodule_remotes
+    repo = GitSync(url=str(parent), path=tmp_path / "checkout")
+    repo.obtain()
+    first = repo.path / "first"
+    if change == "file":
+        (first / "file").unlink()
+        index = repo.run(["-C", "first", "rev-parse", "--git-path", "index"]).strip()
+        (first / index).unlink()
+    work = first / ("mine" if change == "file" else "file")
+    work.write_text("mine")
+    if change == "delete":
+        work.unlink()
+    if change == "commit":
+        run(["git", "commit", "-am", "mine"], cwd=first, env=git_commit_envvars)
+    commit(parent, "new")
+
+    result = repo.update_repo()
+
+    assert [error.step for error in result.errors] == ["precondition"]
+    assert work.exists() is (change != "delete")
+    assert not work.exists() or work.read_text() == "mine"
+    assert (repo.path / "file").read_text() == "with submodules"

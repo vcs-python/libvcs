@@ -59,6 +59,23 @@ objects in a partial clone cause recovery to fail without fetching. Keep that
 database until you release its tokens. Preservation rejects submodule scopes;
 clean recursive updates remain available.
 
+(git-submodules)=
+
+### Submodules
+
+`obtain()` and `update_repo()` also clone and update submodules, at any depth. One
+that Git cannot get does not hold back the others:
+
+- A submodule without a URL is left out, as `git clone --recurse-submodules` does
+  with one that `.gitmodules` does not list. Its directory stays empty.
+- If a download fails, or a remote no longer has the recorded commit, the
+  repository and its other submodules are still updated. The result of
+  `update_repo()` has an error with the step `submodule-update`, and the next
+  update tries again.
+
+To have only some of the submodules, set `submodule.active` in the Git
+configuration of the checkout.
+
 (git-nested-checkouts)=
 
 ### A checkout inside another one

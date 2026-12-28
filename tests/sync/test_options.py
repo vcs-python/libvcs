@@ -311,7 +311,7 @@ def test_git_options_forward_clone_filter_depth_and_tls_polarity(
     assert clone.call_args.kwargs["_filter"] == ("blob:none",)
     assert clone.call_args.kwargs["config"] == {"http.sslVerify": False}
     assert update.call_args.kwargs["_filter"] == ("blob:none",)
-    assert update.call_args.kwargs["config"] == {"http.sslVerify": False}
+    assert update.call_args.kwargs["config"]["http.sslVerify"] is False
 
 
 def test_git_tls_option_applies_to_existing_checkout_network_operations(
@@ -329,7 +329,7 @@ def test_git_tls_option_applies_to_existing_checkout_network_operations(
     fetch = next(call for call in commands.call_args_list if call.args[0][0] == "fetch")
     assert fetch.kwargs["config"] == {"http.sslVerify": False}
     assert "--all" in fetch.args[0]
-    assert submodules.call_args.kwargs["config"] == {"http.sslVerify": False}
+    assert submodules.call_args.kwargs["config"]["http.sslVerify"] is False
 
 
 def test_git_target_fetches_named_remote(git_repo: GitSync) -> None:
