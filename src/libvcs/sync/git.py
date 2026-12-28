@@ -602,6 +602,8 @@ class GitSync(BaseSync):
                 fields = entry.split(" ", {"1": 8, "2": 9, "u": 10}[kind])
                 if len(fields) != {"1": 9, "2": 10, "u": 11}[kind]:
                     raise GitStatusParsingException(entry)
+                if fields[1] == ".M" and self._is_unfinished(fields[-1], fields[2]):
+                    continue
                 if kind == "u" or fields[2] != "N...":
                     msg = "unmerged index or submodule changes are unsupported"
                     raise ValueError(msg)
@@ -616,6 +618,44 @@ class GitSync(BaseSync):
             else:
                 raise GitStatusParsingException(entry)
         return tuple(paths)
+
+    def _is_unfinished(self, relative: str, state: str) -> bool:
+        """Return whether a changed submodule only lacks what Git did not check out.
+
+        *state* is the submodule field of ``git status --porcelain=v2``.
+        """
+        path = self.path / relative
+        if state.startswith("S") and self._is_empty_submodule(path):
+            return True
+        if not state.startswith("S.M"):
+            return False
+        try:
+            child = GitSync(url=self.url, path=path, options=self.options)
+            return not child._dirty_paths()
+        except (exc.LibVCSException, ValueError):
+            return False
+
+    def _is_empty_submodule(self, path: pathlib.Path) -> bool:
+        """Return whether Git downloaded the submodule at *path* and stopped there.
+
+        Git downloads every submodule before it checks one out, so a download that
+        fails leaves the others like this. ``git submodule update`` then takes them
+        for complete, and ``git status`` reports all of their files as deleted.
+        """
+        git_file = path / ".git"
+        if not git_file.is_file() or any(entry != git_file for entry in path.iterdir()):
+            return False
+        index = self._read_git(["rev-parse", "--git-path", "index"], path=path)
+        return not (path / index.strip()).exists()
+
+    def _submodule_paths(self) -> list[pathlib.Path]:
+        """Return where the index has submodules."""
+        tracked = self._read_git(["ls-files", "--stage", "-z"])
+        return [
+            self.path / entry.split("\t", 1)[1]
+            for entry in tracked.split("\0")
+            if entry.startswith("160000 ")
+        ]
 
     def is_dirty(self) -> bool:
         """Read tracked and untracked changes; ignored output is not ordinary dirt."""
@@ -676,12 +716,7 @@ class GitSync(BaseSync):
         """
         self._native_precondition()
         dirty = self._dirty_paths()
-        tracked = self._read_git(["ls-files", "--stage", "-z"])
-        submodules = {
-            self.path / entry.split("\t", 1)[1]
-            for entry in tracked.split("\0")
-            if entry.startswith("160000 ")
-        }
+        submodules = set(self._submodule_paths())
         if submodules and dirty:
             msg = "dirty submodule scope cannot be preserved"
             raise ValueError(msg)
@@ -708,7 +743,7 @@ class GitSync(BaseSync):
             metadata, relative = entry.split("\t", 1)
             desired = metadata.split(" ")[2]
             path = preservation.safe_path(self.path / relative)
-            if not (path / ".git").exists():
+            if not (path / ".git").exists() or self._is_empty_submodule(path):
                 continue
             child = GitSync(url=self.url, path=path, options=self.options)
             if child._precondition():
@@ -751,21 +786,56 @@ class GitSync(BaseSync):
 
     def _sync_submodules(self) -> None:
         self._guard_submodules(self._oid("HEAD"))
+        self._unlink_empty_submodules()
         self._update_submodules(_filter=self.options.filter)
+
+    def _unlink_empty_submodules(self) -> None:
+        """Make Git check out the submodules that it left empty, at any depth.
+
+        Without its ``.git`` file, Git takes a submodule for a new one. What it
+        downloaded stays in the ``.git/modules`` directory.
+        """
+        for path in self._submodule_paths():
+            if self._is_empty_submodule(path):
+                (path / ".git").unlink()
+            elif (path / ".git").exists():
+                child = GitSync(url=self.url, path=path, options=self.options)
+                child._unlink_empty_submodules()
 
     def _update_submodules(
         self, *, _filter: GitFilterInput | None, depth: int | None = None
     ) -> None:
-        """Update every submodule that has a URL, and raise if one of them failed."""
-        self.cmd.submodule.update(
-            init=True,
-            recursive=True,
-            depth=depth,
-            _filter=_filter,
-            config=self._submodule_config(),
-            log_in_real_time=True,
-            check_returncode=True,
-        )
+        """Update every submodule that has a URL, and raise if one of them failed.
+
+        Git stops at the first submodule that it cannot get. The ones that it did
+        download are then updated on their own.
+        """
+        config = self._submodule_config()
+
+        def update(path: list[StrPath] | None = None) -> None:
+            self.cmd.submodule.update(
+                path=path,
+                init=True,
+                recursive=True,
+                depth=depth,
+                _filter=_filter,
+                config=config,
+                log_in_real_time=True,
+                check_returncode=True,
+            )
+
+        try:
+            update()
+        except exc.CommandError:
+            downloaded = [
+                path for path in self._submodule_paths() if (path / ".git").exists()
+            ]
+            self._unlink_empty_submodules()
+            for path in downloaded:
+                with contextlib.suppress(exc.CommandError):
+                    update([path])
+            self._unlink_empty_submodules()
+            raise
 
     def _submodules_with(self, field: str, *source: str) -> set[str]:
         """Return the names of the submodules that have *field* configured."""

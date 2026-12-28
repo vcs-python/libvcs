@@ -28,6 +28,14 @@ One submodule without a URL in `.gitmodules` made every
 {meth}`~libvcs.sync.git.GitSync.update_repo` fail, and kept the other submodules
 from being cloned. It is now left out. See {ref}`git-submodules`.
 
+#### `GitSync` recovers after a submodule fails to download
+
+If one submodule could not be downloaded, Git left the others empty, and
+{meth}`~libvcs.sync.git.GitSync.update_repo` then refused the checkout as one with
+submodule changes. It now updates everything else, reports the submodule that
+failed, and tries it again next time. Checkouts that are already in this state
+work again.
+
 ## libvcs 0.48.1 (2026-12-28)
 
 libvcs 0.48.1 updates Git repositories that hold other checkouts in ignored
